@@ -1,0 +1,212 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { BarChart3 } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { SocialLeaderboardSection } from "@/components/SocialLeaderboardSection";
+import { WeeklyReportSection } from "@/components/WeeklyReportSection";
+
+interface InsightsData {
+  todayTotal: number;
+  completedToday: number;
+  pendingTotal: number;
+  overdueTotal: number;
+  weeklyCompletionRate: number;
+  mostProductiveDay: { date: string; label: string; completed: number; total: number } | null;
+  last7Days: Array<{ date: string; label: string; total: number; completed: number; rate: number }>;
+  byCategory: Record<string, { total: number; completed: number }>;
+}
+
+export default function InsightsPage() {
+  const router = useRouter();
+  const [insights, setInsights] = useState<InsightsData | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "leaderboard" | "reports">(() => {
+    if (typeof window !== "undefined") {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t === "leaderboard" || t === "reports") return t;
+    }
+    return "overview";
+  });
+
+  useEffect(() => {
+    fetch("/api/insights", { cache: "no-store" })
+      .then(async (res) => {
+        if (res.status === 401) {
+          router.push("/login");
+          return;
+        }
+        if (res.ok) {
+          const d = (await res.json()) as { insights: InsightsData };
+          setInsights(d.insights);
+        }
+      })
+      .catch(() => undefined);
+  }, [router]);
+
+  const maxDayCount = Math.max(
+    1,
+    ...(insights?.last7Days.map((d) => Math.max(d.total, d.completed)) || [1]),
+  );
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
+              <BarChart3 className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              Productivity Insights
+            </h1>
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              Clear, gentle overview of your daily rhythm, friend leaderboards, and weekly reports.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Insights sections">
+            {(
+              [
+                { id: "overview", label: "Overview" },
+                { id: "leaderboard", label: "Friends Leaderboard" },
+                { id: "reports", label: "Weekly Reports" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className="min-h-[40px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold"
+                style={{
+                  backgroundColor:
+                    activeTab === tab.id ? "var(--accent)" : "var(--bg-surface)",
+                  color:
+                    activeTab === tab.id ? "var(--accent-contrast)" : "var(--text-secondary)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {activeTab === "leaderboard" ? (
+          <SocialLeaderboardSection />
+        ) : activeTab === "reports" ? (
+          <WeeklyReportSection />
+        ) : !insights ? (
+          <div className="h-40 animate-pulse rounded-2xl" style={{ backgroundColor: "var(--bg-surface-soft)" }} />
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { label: "Completed Today", value: `${insights.completedToday} / ${insights.todayTotal}` },
+                { label: "Weekly Completion Rate", value: `${insights.weeklyCompletionRate}%` },
+                {
+                  label: "Most Productive Day",
+                  value: insights.mostProductiveDay
+                    ? `${insights.mostProductiveDay.label} (${insights.mostProductiveDay.completed})`
+                    : "—",
+                },
+                { label: "Pending Tasks", value: String(insights.pendingTotal) },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="rounded-2xl border p-5"
+                  style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    {card.label}
+                  </p>
+                  <p className="mt-1.5 text-2xl font-extrabold tabular-nums" style={{ fontFamily: "var(--font-mono)" }}>
+                    {card.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* 7-day Visual Chart + Accessible Data Table */}
+            <section
+              className="rounded-2xl border p-6"
+              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
+            >
+              <h2 className="text-lg font-bold">7-Day Consistency Trend</h2>
+              <div className="mt-6 grid grid-cols-7 items-end gap-3 h-44">
+                {insights.last7Days.map((day) => {
+                  const totalH = Math.round((day.total / maxDayCount) * 100);
+                  const doneH = Math.round((day.completed / maxDayCount) * 100);
+                  return (
+                    <div key={day.date} className="flex h-full flex-col items-center justify-end gap-1.5">
+                      <div className="relative flex h-full w-full max-w-[44px] items-end justify-center rounded-xl p-1" style={{ backgroundColor: "var(--bg-surface-soft)" }}>
+                        <div
+                          className="w-full rounded-lg opacity-35"
+                          style={{ height: `${totalH}%`, backgroundColor: "var(--accent)" }}
+                        />
+                        <div
+                          className="absolute bottom-1 w-[calc(100%-8px)] rounded-lg"
+                          style={{ height: `${doneH}%`, backgroundColor: "var(--accent)" }}
+                        />
+                      </div>
+                      <span className="text-xs font-bold">{day.label}</span>
+                      <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        {day.completed}/{day.total}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <caption className="visually-hidden">7-day task completion breakdown</caption>
+                  <thead>
+                    <tr className="border-b" style={{ borderColor: "var(--border-subtle)" }}>
+                      <th scope="col" className="py-2 font-bold">Date</th>
+                      <th scope="col" className="py-2 font-bold">Total Tasks</th>
+                      <th scope="col" className="py-2 font-bold">Completed</th>
+                      <th scope="col" className="py-2 font-bold">Completion Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {insights.last7Days.map((d) => (
+                      <tr key={d.date} className="border-b" style={{ borderColor: "var(--border-subtle)" }}>
+                        <td className="py-2 font-medium">{d.date} ({d.label})</td>
+                        <td className="py-2">{d.total}</td>
+                        <td className="py-2">{d.completed}</td>
+                        <td className="py-2 font-semibold">{d.rate}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Category Breakdown */}
+            <section
+              className="rounded-2xl border p-6"
+              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              <h2 className="text-lg font-bold">By Category</h2>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {Object.entries(insights.byCategory).map(([cat, counts]) => (
+                  <div
+                    key={cat}
+                    className="rounded-xl border p-3.5"
+                    style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <p className="text-sm font-bold">{cat}</p>
+                    <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      {counts.completed} of {counts.total} completed
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </AppShell>
+  );
+}

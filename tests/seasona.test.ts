@@ -1,0 +1,794 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { detectSeasonForDate, SEASON_THEMES } from "../src/lib/seasons";
+import {
+  addDaysToDateString,
+  findOverlappingTasks,
+  zonedWallClockToUtc,
+} from "../src/lib/dates";
+import { generateOccurrenceDates } from "../src/lib/recurrence";
+import { buildIcsCalendar, parseIcsEvents } from "../src/lib/ics";
+import { buildPasswordResetEmail } from "../src/lib/email";
+import { dbBool, isPostgresMode } from "../src/lib/db/client";
+import { readUserAttachment, saveUserAttachment } from "../src/lib/storage";
+import {
+  createSignedOAuthState,
+  getRequestOrigin,
+  hashPassword,
+  verifyPassword,
+  verifySignedOAuthState,
+} from "../src/lib/security";
+import { resetDbForTests } from "../src/lib/db/sqlite";
+import {
+  applyReminderAction,
+  consumeAuthToken,
+  consumeOAuthStateRecord,
+  createAuthToken,
+  createNote,
+  createOAuthStateRecord,
+  createSessionRecord,
+  createTaskWithRecurrence,
+  createUserAccount,
+  deleteTaskById,
+  deleteUserAccount,
+  evaluateUserStreak,
+  findOrCreateGoogleUser,
+  findUserById,
+  getAuthenticatedUserById,
+  getSessionUserByToken,
+  getTaskById,
+  listNotifications,
+  listStreakFines,
+  listTaskHistory,
+  listTasks,
+  markEmailVerified,
+  resetUserStreak,
+  revokeAllUserSessions,
+  TaskVerificationError,
+  unfreezeUserStreakWithFine,
+  updateTaskById,
+  updateUserPasswordHash,
+  validateAuthToken,
+} from "../src/lib/db/repository";
+import {
+  computeWeeklyProductivityReport,
+  createActivitySession,
+  createFriendGroup,
+  createHabit,
+  dispatchWeeklyReportForUser,
+  ensureReferralCode,
+  getGroupLeaderboard,
+  getUserGems,
+  joinFriendGroupByCode,
+  listGemTransactions,
+  listHabitsWithStats,
+  purchaseStreakFreezeWithGems,
+  queueIncompleteHabitReminders,
+  toggleHabitCompletion,
+  updateActivitySession,
+} from "../src/lib/db/gamification-repo";
+import { processAssistantCommand } from "../src/lib/assistant";
+import { processDueReminders } from "../src/lib/reminders";
+
+const tempDbPath = path.join(os.tmpdir(), `seasona-test-${Date.now()}.db`);
+
+beforeAll(() => {
+  process.env.SEASONA_DB_PATH = tempDbPath;
+  resetDbForTests();
+});
+
+afterAll(() => {
+  resetDbForTests();
+  if (fs.existsSync(tempDbPath)) {
+    try {
+      fs.unlinkSync(tempDbPath);
+    } catch {
+      // ignore on windows if lock lingering
+    }
+  }
+});
+
+describe("Seasonal Detection Engine", () => {
+  it("detects Indian seasonal calendar accurately", () => {
+    expect(detectSeasonForDate(new Date("2026-02-15T10:00:00Z"), "indian")).toBe("spring");
+    expect(detectSeasonForDate(new Date("2026-05-10T10:00:00Z"), "indian")).toBe("summer");
+    expect(detectSeasonForDate(new Date("2026-07-20T10:00:00Z"), "indian")).toBe("monsoon");
+    expect(detectSeasonForDate(new Date("2026-12-12T10:00:00Z"), "indian")).toBe("winter");
+  });
+
+  it("supports Northern and Southern hemisphere calendars and season videos", () => {
+    expect(detectSeasonForDate(new Date("2026-07-10T12:00:00Z"), "northern")).toBe("summer");
+    expect(detectSeasonForDate(new Date("2026-07-10T12:00:00Z"), "southern")).toBe("winter");
+    expect(SEASON_THEMES.winter.youtubeVideoId).toBe("nz7UGgr5epQ");
+    expect(SEASON_THEMES.monsoon.youtubeVideoId).toBe("bh8DnWarjR4");
+    expect(SEASON_THEMES.summer.youtubeVideoId).toBe("u_gD5ErXOvc");
+    expect(SEASON_THEMES.spring.youtubeVideoId).toBe("iKbrOiZJyH0");
+  });
+});
+
+describe("Timezone, Leap Years, Calendar Math & Conflict Detection", () => {
+  it("converts wall-clock time to UTC accurately for Asia/Kolkata (+05:30)", () => {
+    const utc = zonedWallClockToUtc("2026-12-12", "19:30", "Asia/Kolkata");
+    expect(utc.toISOString()).toBe("2026-12-12T14:00:00.000Z");
+  });
+
+  it("handles leap years, month lengths, and year transitions accurately", () => {
+    // 2024 & 2028 are leap years (Feb 29 exists), 2026 is non-leap (Feb 28 -> Mar 1)
+    expect(addDaysToDateString("2024-02-28", 1)).toBe("2024-02-29");
+    expect(addDaysToDateString("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDaysToDateString("2026-02-28", 1)).toBe("2026-03-01");
+    expect(addDaysToDateString("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDaysToDateString("2026-01-01", -1)).toBe("2025-12-31");
+  });
+
+  it("detects overlapping scheduled tasks without blocking non-overlapping or completed tasks", () => {
+    const existing = [
+      {
+        id: "t1",
+        title: "College work",
+        scheduledDate: "2026-12-14",
+        startTime: "09:00",
+        endTime: "10:30",
+        status: "pending",
+      },
+      {
+        id: "t2",
+        title: "Finished task",
+        scheduledDate: "2026-12-14",
+        startTime: "09:15",
+        endTime: "09:45",
+        status: "completed",
+      },
+    ];
+
+    const conflicts = findOverlappingTasks(
+      { scheduledDate: "2026-12-14", startTime: "09:30", endTime: "10:00" },
+      existing,
+    );
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].title).toBe("College work");
+
+    const noConflicts = findOverlappingTasks(
+      { scheduledDate: "2026-12-14", startTime: "10:30", endTime: "11:30" },
+      existing,
+    );
+    expect(noConflicts).toHaveLength(0);
+  });
+
+  it("generates weekday occurrences without weekend dates", () => {
+    const dates = generateOccurrenceDates(
+      "2026-12-14",
+      {
+        frequency: "weekdays",
+        intervalValue: 1,
+        daysOfWeek: [],
+        dayOfMonth: null,
+        monthOfYear: null,
+        endDate: "2026-12-21",
+        countLimit: null,
+      },
+    );
+    expect(dates).toEqual([
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-21",
+    ]);
+  });
+
+  it("clamps monthly recurrence on day 31 safely across shorter months", () => {
+    const dates = generateOccurrenceDates(
+      "2026-01-31",
+      {
+        frequency: "monthly",
+        intervalValue: 1,
+        daysOfWeek: [],
+        dayOfMonth: 31,
+        monthOfYear: null,
+        endDate: null,
+        countLimit: 3,
+      },
+      120,
+      3,
+    );
+    expect(dates).toEqual(["2026-01-31", "2026-02-28", "2026-03-31"]);
+  });
+});
+
+describe("ICS Export & Import Roundtrip", () => {
+  it("builds valid VCALENDAR and parses events back", () => {
+    const ics = buildIcsCalendar([
+      {
+        id: "t-1",
+        userId: "u-1",
+        categoryId: null,
+        categoryName: "Health",
+        recurringRuleId: null,
+        parentTaskId: null,
+        title: "Morning Walk",
+        description: "Walk in the park",
+        notes: "",
+        scheduledDate: "2026-12-15",
+        startTime: "07:30",
+        endTime: "08:00",
+        timezone: "UTC",
+        priority: "medium",
+        status: "pending",
+        completedAt: null,
+        skippedAt: null,
+        attachmentName: null,
+        attachmentUrl: null,
+        attachmentSize: null,
+        attachmentType: null,
+        googleEventId: null,
+        isBreak: false,
+        difficulty: "easy",
+        verificationMethod: "manual",
+        verificationStatus: "unverified",
+        verificationNote: "",
+        verifiedAt: null,
+        rewardClaimed: false,
+        activityType: null,
+        targetDurationMinutes: null,
+        trackedSeconds: 0,
+        sortOrder: 0,
+        createdAt: "2026-12-12T00:00:00Z",
+        updatedAt: "2026-12-12T00:00:00Z",
+      },
+    ]);
+    expect(ics).toContain("BEGIN:VCALENDAR");
+    expect(ics).toContain("SUMMARY:Morning Walk");
+    const parsed = parseIcsEvents(ics);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].title).toBe("Morning Walk");
+    expect(parsed[0].scheduledDate).toBe("2026-12-15");
+    expect(parsed[0].startTime).toBe("07:30");
+  });
+});
+
+describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => {
+  it("handles full task lifecycle, history, series editing, isolation, and reminders", async () => {
+    const pwHash = hashPassword("Seasona#2026");
+    expect(verifyPassword("Seasona#2026", pwHash)).toBe(true);
+    expect(verifyPassword("WrongPass!", pwHash)).toBe(false);
+
+    const userA = await createUserAccount({
+      email: "alice@taskora.test",
+      fullName: "Alice",
+      passwordHash: pwHash,
+      authProvider: "email",
+      timezone: "UTC",
+    });
+
+    const userB = await createUserAccount({
+      email: "bob@taskora.test",
+      fullName: "Bob",
+      passwordHash: pwHash,
+      authProvider: "email",
+      timezone: "UTC",
+    });
+
+    const token = await createAuthToken(userA.id, userA.email, "verify_email", 30);
+    const consumed = await consumeAuthToken(token, "verify_email");
+    expect(consumed?.userId).toBe(userA.id);
+    expect(await consumeAuthToken(token, "verify_email")).toBeNull();
+    await markEmailVerified(userA.id);
+
+    const sess = await createSessionRecord(userA.id, true);
+    const loadedSessionUser = await getSessionUserByToken(sess.rawToken);
+    expect(loadedSessionUser?.email).toBe("alice@taskora.test");
+    expect(loadedSessionUser?.emailVerified).toBe(true);
+
+    // Create a due task for User A
+    const [taskA] = await createTaskWithRecurrence(userA.id, {
+      title: "Pay electricity bill",
+      scheduledDate: "2026-01-01",
+      startTime: "08:00",
+      timezone: "UTC",
+      priority: "high",
+      categoryName: "Family",
+      reminderOffsetMinutes: 10,
+    });
+
+    // Privacy check: User B must not access or mutate User A's task
+    expect(await listTasks(userB.id)).toHaveLength(0);
+    expect(await getTaskById(userB.id, taskA.id)).toBeNull();
+    expect(await updateTaskById(userB.id, taskA.id, { title: "Hacked" })).toBeNull();
+    expect(await deleteTaskById(userB.id, taskA.id)).toBe(false);
+
+    // Complete & undo completion
+    const doneTask = await updateTaskById(userA.id, taskA.id, { status: "completed" });
+    expect(doneTask?.status).toBe("completed");
+    const undoneTask = await updateTaskById(userA.id, taskA.id, { status: "pending" });
+    expect(undoneTask?.status).toBe("pending");
+
+    // Reminder processing & deduplication
+    const run1 = await processDueReminders({ userId: userA.id });
+    expect(run1.deliveredNotifications).toBe(1);
+    const run2 = await processDueReminders({ userId: userA.id });
+    expect(run2.deliveredNotifications).toBe(0);
+    expect(await listNotifications(userA.id)).toHaveLength(1);
+
+    // Snooze 15m and reschedule -> check task history preserved
+    const snoozed = await applyReminderAction(userA.id, taskA.id, "snooze_15");
+    expect(snoozed.nextTriggerAt).toBeTruthy();
+
+    const rescheduled = await applyReminderAction(userA.id, taskA.id, "reschedule", {
+      scheduledDate: "2026-12-25",
+      startTime: "10:30",
+    });
+    expect(rescheduled.task?.scheduledDate).toBe("2026-12-25");
+    expect(rescheduled.task?.startTime).toBe("10:30");
+
+    const history = await listTaskHistory(userA.id, taskA.id);
+    expect(history.map((h) => h.action)).toEqual(
+      expect.arrayContaining(["created", "completed", "reopened", "snoozed", "rescheduled"]),
+    );
+
+    // Recurring series creation, series edit, and series deletion
+    const series = await createTaskWithRecurrence(userA.id, {
+      title: "Study DSA",
+      scheduledDate: "2026-12-14",
+      startTime: "19:00",
+      priority: "medium",
+      categoryName: "Study",
+      recurrence: {
+        frequency: "daily",
+        intervalValue: 1,
+        daysOfWeek: [],
+        dayOfMonth: null,
+        monthOfYear: null,
+        endDate: "2026-12-16",
+        countLimit: null,
+      },
+    });
+    expect(series).toHaveLength(3);
+    await updateTaskById(userA.id, series[0].id, {
+      title: "Study Algorithms",
+      editScope: "entire_series",
+    });
+    expect((await getTaskById(userA.id, series[2].id))?.title).toBe("Study Algorithms");
+    expect(await deleteTaskById(userA.id, series[0].id, "entire_series")).toBe(true);
+    expect(await getTaskById(userA.id, series[2].id)).toBeNull();
+
+    // Notes & account deletion cascade
+    await createNote(userA.id, {
+      noteDate: "2026-12-12",
+      title: "Gratitude",
+      content: "Calm day",
+    });
+    expect(await deleteUserAccount(userA.id)).toBe(true);
+    expect(await getSessionUserByToken(sess.rawToken)).toBeNull();
+    expect(await listTasks(userA.id)).toHaveLength(0);
+  });
+
+  it("calculates daily 1-task fire streak, freezes after a missed day, and unfreezes on ₹5 fine", async () => {
+    const user = await createUserAccount({
+      email: "streak@taskora.test",
+      fullName: "Streak User",
+      passwordHash: hashPassword("Seasona#2026"),
+      authProvider: "email",
+      timezone: "UTC",
+    });
+
+    const [d1] = await createTaskWithRecurrence(user.id, {
+      title: "Day 1 task",
+      scheduledDate: "2026-12-10",
+      priority: "medium",
+      categoryName: "Personal",
+    });
+    const [d2] = await createTaskWithRecurrence(user.id, {
+      title: "Day 2 task",
+      scheduledDate: "2026-12-11",
+      priority: "medium",
+      categoryName: "Personal",
+    });
+    await updateTaskById(user.id, d1.id, { status: "completed" });
+    await updateTaskById(user.id, d2.id, { status: "completed" });
+
+    // On Dec 12 (today in progress), streak is 2 and not frozen yet
+    const onDec12 = await evaluateUserStreak(user.id, "UTC", new Date("2026-12-12T10:00:00Z"));
+    expect(onDec12.currentStreak).toBe(2);
+    expect(onDec12.isFrozen).toBe(false);
+
+    // Miss Dec 12 (0 tasks completed) -> evaluated on Dec 13, streak freezes
+    const onDec13 = await evaluateUserStreak(user.id, "UTC", new Date("2026-12-13T10:00:00Z"));
+    expect(onDec13.currentStreak).toBe(2);
+    expect(onDec13.isFrozen).toBe(true);
+    expect(onDec13.frozenDate).toBe("2026-12-12");
+
+    // Pay ₹5 fine to unfreeze
+    const unfrozen = await unfreezeUserStreakWithFine(user.id, "UTC", {
+      now: new Date("2026-12-13T10:00:00Z"),
+    });
+    expect(unfrozen.fine?.amountInr).toBe(5);
+    expect(unfrozen.streak.isFrozen).toBe(false);
+    expect(unfrozen.streak.currentStreak).toBe(2);
+    expect(unfrozen.streak.totalFinesPaidInr).toBe(5);
+    expect(await listStreakFines(user.id)).toHaveLength(1);
+
+    // Complete 1 task on Dec 13 -> streak grows to 3
+    const [d4] = await createTaskWithRecurrence(user.id, {
+      title: "Day 4 task",
+      scheduledDate: "2026-12-13",
+      priority: "medium",
+      categoryName: "Personal",
+    });
+    await updateTaskById(user.id, d4.id, { status: "completed" });
+    const afterDone = await evaluateUserStreak(user.id, "UTC", new Date("2026-12-13T12:00:00Z"));
+    expect(afterDone.currentStreak).toBe(3);
+    expect(afterDone.isFrozen).toBe(false);
+
+    // Reset streak to 0
+    const reset = await resetUserStreak(user.id, "UTC", new Date("2026-12-13T12:00:00Z"));
+    expect(reset.currentStreak).toBe(0);
+    expect(reset.isFrozen).toBe(false);
+  });
+
+  it("enforces smart task verification, awards single-payout Gems, buys Streak Freeze, and auto-protects missed days", async () => {
+    const user = await createUserAccount({
+      email: "gems@tasker.test",
+      fullName: "Gems Tester",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      timezone: "UTC",
+    });
+
+    // Attachment-verified task blocks completion without attachment unless confirmed
+    const [attTask] = await createTaskWithRecurrence(user.id, {
+      title: "Submit Physics Lab",
+      scheduledDate: "2026-12-10",
+      priority: "high",
+      categoryName: "Study",
+      difficulty: "hard",
+      verificationMethod: "attachment",
+    });
+    await expect(updateTaskById(user.id, attTask.id, { status: "completed" })).rejects.toThrow(
+      TaskVerificationError,
+    );
+
+    // Providing attachment verifies and awards 3 Gems (hard = 3)
+    const doneAtt = await updateTaskById(user.id, attTask.id, {
+      status: "completed",
+      attachmentName: "lab.pdf",
+      attachmentUrl: "/api/attachments/lab.pdf",
+    });
+    expect(doneAtt?.verificationStatus).toBe("verified");
+    expect((await getUserGems(user.id)).balance).toBe(3);
+
+    // Reopening and completing again MUST NOT issue duplicate Gems
+    await updateTaskById(user.id, attTask.id, { status: "pending" });
+    await updateTaskById(user.id, attTask.id, { status: "completed", confirmCompletion: true });
+    expect((await getUserGems(user.id)).balance).toBe(3);
+
+    // Earn enough Gems (total 10+) to buy 1 Streak Freeze: 3 + 2 + 2 + 3 = 10
+    const [t2] = await createTaskWithRecurrence(user.id, {
+      title: "Medium coding",
+      scheduledDate: "2026-12-11",
+      priority: "medium",
+      categoryName: "Study",
+      difficulty: "medium",
+    });
+    const [t3] = await createTaskWithRecurrence(user.id, {
+      title: "Medium review",
+      scheduledDate: "2026-12-11",
+      priority: "medium",
+      categoryName: "Work",
+      difficulty: "medium",
+    });
+    const [t4] = await createTaskWithRecurrence(user.id, {
+      title: "Hard architecture",
+      scheduledDate: "2026-12-11",
+      priority: "urgent",
+      categoryName: "Work",
+      difficulty: "hard",
+    });
+    await updateTaskById(user.id, t2.id, { status: "completed" });
+    await updateTaskById(user.id, t3.id, { status: "completed" });
+    await updateTaskById(user.id, t4.id, { status: "completed" });
+    expect((await getUserGems(user.id)).balance).toBe(10);
+
+    const freezeBuy = await purchaseStreakFreezeWithGems(user.id);
+    expect(freezeBuy.ok).toBe(true);
+    expect(freezeBuy.gems.balance).toBe(0);
+    expect(freezeBuy.streakFreezesOwned).toBe(1);
+    expect(
+      (await listGemTransactions(user.id)).some((tx) => tx.txType === "streak_freeze_purchase"),
+    ).toBe(true);
+
+    // Miss Dec 12 -> Streak Freeze auto-protects streak so it stays unfrozen on Dec 13!
+    const protectedStreak = await evaluateUserStreak(user.id, "UTC", new Date("2026-12-13T10:00:00Z"));
+    expect(protectedStreak.isFrozen).toBe(false);
+    expect(protectedStreak.streakFreezesOwned).toBe(0);
+    expect(protectedStreak.protectedDates).toContain("2026-12-12");
+    expect(protectedStreak.currentStreak).toBe(2);
+  });
+
+  it("tracks digital activities with anti-idle guard, habits, social leaderboards, AI voice commands, and weekly reports", async () => {
+    const alice = await createUserAccount({
+      email: "alice.social@tasker.test",
+      fullName: "Alice Planner",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      timezone: "UTC",
+    });
+    const bob = await createUserAccount({
+      email: "bob.social@tasker.test",
+      fullName: "Bob Coder",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      timezone: "UTC",
+    });
+
+    // Digital Activity Session with anti-idle unfocused guard
+    const session = await createActivitySession(alice.id, {
+      activityType: "coding",
+      title: "Build TypeScript API",
+      sourceAppLabel: "VS Code",
+      targetMinutes: 15,
+      verificationMode: "timer",
+    });
+    const unfocused = await updateActivitySession(alice.id, session.id, "heartbeat", {
+      elapsedDeltaSeconds: 30,
+      windowFocused: false,
+    });
+    expect(unfocused.session?.elapsedSeconds).toBe(0);
+
+    const focused = await updateActivitySession(alice.id, session.id, "heartbeat", {
+      elapsedDeltaSeconds: 15,
+      windowFocused: true,
+    });
+    // Server clamps instant heartbeats to real wall-clock delta + 5s grace
+    expect(focused.session?.elapsedSeconds).toBeGreaterThan(0);
+    expect(focused.session?.elapsedSeconds).toBeLessThanOrEqual(5);
+
+    const completedAct = await updateActivitySession(alice.id, session.id, "complete", {
+      confirmCompletion: true,
+    });
+    expect(completedAct.gemsAwarded).toBe(1);
+    expect((await getUserGems(alice.id)).balance).toBe(1);
+
+    // Friend Group & Referral code without free referral score
+    const bobRef = await ensureReferralCode(bob.id);
+    const group = await createFriendGroup(alice.id, "Study Circle");
+    const bobJoined = await joinFriendGroupByCode(bob.id, group.inviteCode);
+    expect(bobJoined.group?.id).toBe(group.id);
+    expect(bobRef.startsWith("TSK-")).toBe(true);
+
+    const [bobTask] = await createTaskWithRecurrence(bob.id, {
+      title: "Complete DSA set",
+      scheduledDate: new Date().toISOString().slice(0, 10),
+      priority: "high",
+      categoryName: "Study",
+      difficulty: "hard",
+    });
+    await updateTaskById(bob.id, bobTask.id, { status: "completed" });
+
+    const leaderboard = await getGroupLeaderboard(alice.id, group.id, "weekly", "UTC");
+    expect(leaderboard.entries).toHaveLength(2);
+    expect(leaderboard.entries[0].userId).toBe(bob.id);
+    expect(leaderboard.entries[0].gemsEarned).toBe(3);
+
+    // Smart Habit Tracker & Reminder queueing
+    const habit = await createHabit(alice.id, {
+      title: "Read 20 pages",
+      category: "reading",
+      frequency: "daily",
+      targetDaysPerWeek: 7,
+      reminderTime: "00:01",
+    });
+    const queued = await queueIncompleteHabitReminders(alice.id, "UTC");
+    expect(queued).toBe(1);
+    const toggled = await toggleHabitCompletion(alice.id, habit.id, "UTC");
+    expect(toggled.completed).toBe(true);
+    expect((await listHabitsWithStats(alice.id, "UTC"))[0].currentStreak).toBe(1);
+
+    // AI Voice Assistant commands
+    const addCmd = await processAssistantCommand({
+      userId: alice.id,
+      fullName: "Alice Planner",
+      timezone: "UTC",
+      message: "Add a coding task for tomorrow",
+    });
+    expect(addCmd.intent).toBe("create_task");
+    expect(addCmd.createdTask?.activityType).toBe("coding");
+
+    const gemsCmd = await processAssistantCommand({
+      userId: alice.id,
+      fullName: "Alice Planner",
+      timezone: "UTC",
+      message: "How many Gems do I have?",
+    });
+    expect(gemsCmd.reply).toContain("1 Gem");
+
+    const schedCmd = await processAssistantCommand({
+      userId: alice.id,
+      fullName: "Alice Planner",
+      timezone: "UTC",
+      message: "Create my schedule for tomorrow",
+    });
+    expect(schedCmd.intent).toBe("generate_schedule");
+    expect(schedCmd.items && schedCmd.items.length > 0).toBe(true);
+
+    // Weekly Productivity Report + Duplicate prevention
+    const report = await computeWeeklyProductivityReport(bob.id, "UTC");
+    expect(report.tasksCompleted).toBeGreaterThanOrEqual(1);
+    const firstDispatch = await dispatchWeeklyReportForUser(bob.id);
+    expect(firstDispatch.status).toBe("local_preview");
+    const dupDispatch = await dispatchWeeklyReportForUser(bob.id);
+    expect(dupDispatch.status).toBe("skipped_duplicate");
+  });
+
+  it("handles Google OAuth account creation, login without duplicates, account linking, and request origin", async () => {
+    // 1. New Google user signup
+    const googleUser = await findOrCreateGoogleUser({
+      email: "google.new@tasker.test",
+      fullName: "Google User",
+      googleId: "google-sub-1001",
+      avatarUrl: "https://example.com/avatar1.png",
+      emailVerified: true,
+    });
+    expect(googleUser.authProvider).toBe("google");
+    expect(googleUser.passwordHash).toBeNull();
+    expect(googleUser.emailVerified).toBe(true);
+    expect((await getAuthenticatedUserById(googleUser.id))?.profile.avatarUrl).toBe(
+      "https://example.com/avatar1.png",
+    );
+
+    // 2. Subsequent login with same Google ID (even if name/avatar updated) reuses same user & preserves tasks
+    const [task] = await createTaskWithRecurrence(googleUser.id, {
+      title: "Google synced task",
+      scheduledDate: "2026-12-13",
+      priority: "medium",
+      categoryName: "Work",
+    });
+    const sameUser = await findOrCreateGoogleUser({
+      email: "google.new@tasker.test",
+      fullName: "Google User Updated",
+      googleId: "google-sub-1001",
+      avatarUrl: "https://example.com/avatar2.png",
+      emailVerified: true,
+    });
+    expect(sameUser.id).toBe(googleUser.id);
+    expect(await listTasks(sameUser.id)).toHaveLength(1);
+    expect((await listTasks(sameUser.id))[0].id).toBe(task.id);
+    expect((await getAuthenticatedUserById(sameUser.id))?.profile.avatarUrl).toBe(
+      "https://example.com/avatar2.png",
+    );
+
+    // 3. Account linking for an existing email/password account with same verified Google email
+    const emailUser = await createUserAccount({
+      email: "linked@tasker.test",
+      fullName: "Email Account",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: false,
+    });
+    const linked = await findOrCreateGoogleUser({
+      email: "linked@tasker.test",
+      fullName: "Email Account",
+      googleId: "google-sub-2002",
+      avatarUrl: "https://example.com/linked.png",
+      emailVerified: true,
+    });
+    expect(linked.id).toBe(emailUser.id);
+    expect(linked.emailVerified).toBe(true);
+    expect(linked.providerAccountId).toBe("google-sub-2002");
+
+    // 4. Request origin detection for local and Vercel hosts
+    const localReq = new Request("http://localhost:3000/api/auth/google");
+    expect(getRequestOrigin(localReq)).toBe("http://localhost:3000");
+    const vercelReq = new Request("http://internal/api/auth/google", {
+      headers: {
+        "x-forwarded-host": "tasker-app.vercel.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(getRequestOrigin(vercelReq)).toBe("https://tasker-app.vercel.app");
+
+    // 5. Signed single-use OAuth state creation, verification, and replay rejection
+    const signedLoginState = createSignedOAuthState("login");
+    expect(verifySignedOAuthState(signedLoginState)).toEqual({
+      valid: true,
+      fromPage: "login",
+    });
+    expect(verifySignedOAuthState(`${signedLoginState}tamper`).valid).toBe(false);
+
+    await createOAuthStateRecord({
+      state: signedLoginState,
+      fromPage: "login",
+      origin: "http://localhost:3000",
+    });
+    const firstConsume = await consumeOAuthStateRecord(signedLoginState);
+    expect(firstConsume).toEqual({
+      fromPage: "login",
+      origin: "http://localhost:3000",
+    });
+    // Replay with identical state MUST be rejected
+    expect(await consumeOAuthStateRecord(signedLoginState)).toBeNull();
+  });
+
+  it("handles 30-min password reset tokens, single-use consumption, session revocation, and branded reset email", async () => {
+    const oldPw = "OldTasker#2026";
+    const newPw = "NewTasker#2026!";
+    const resetUser = await createUserAccount({
+      email: "reset.flow@tasker.test",
+      fullName: "Reset User",
+      passwordHash: hashPassword(oldPw),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    const activeSess = await createSessionRecord(resetUser.id, false, "test-agent");
+    expect((await getSessionUserByToken(activeSess.rawToken))?.id).toBe(resetUser.id);
+
+    // Generating a second reset token invalidates earlier unused reset tokens
+    const firstTok = await createAuthToken(resetUser.id, resetUser.email, "reset_password", 30);
+    const secondTok = await createAuthToken(resetUser.id, resetUser.email, "reset_password", 30);
+    expect(await validateAuthToken(firstTok, "reset_password")).toBeNull();
+    expect((await validateAuthToken(secondTok, "reset_password"))?.userId).toBe(resetUser.id);
+
+    // Email template check
+    const emailPayload = buildPasswordResetEmail(
+      `https://tasker.example.com/reset-password?token=${encodeURIComponent(secondTok)}`,
+    );
+    expect(emailPayload.subject).toBe("Reset Your TASKER Password");
+    expect(emailPayload.text).toContain("30 minutes");
+    expect(emailPayload.html).toContain("RESET PASSWORD");
+
+    // Consume second token, update password, revoke sessions, and prevent reuse
+    const consumed = await consumeAuthToken(secondTok, "reset_password");
+    expect(consumed?.userId).toBe(resetUser.id);
+    expect(await consumeAuthToken(secondTok, "reset_password")).toBeNull();
+
+    await updateUserPasswordHash(resetUser.id, hashPassword(newPw));
+    await revokeAllUserSessions(resetUser.id);
+
+    // Existing session revoked, old password rejected, new password accepted
+    expect(await getSessionUserByToken(activeSess.rawToken)).toBeNull();
+    const updatedUser = (await findUserById(resetUser.id))!;
+    expect(verifyPassword(oldPw, updatedUser.passwordHash)).toBe(false);
+    expect(verifyPassword(newPw, updatedUser.passwordHash)).toBe(true);
+  });
+
+  it("enforces user-isolated attachment storage and DB abstraction mode", async () => {
+    expect(isPostgresMode()).toBe(false);
+    expect(dbBool(true)).toBe(1);
+    expect(dbBool(false)).toBe(0);
+
+    const ownerId = `storage-owner-${Date.now()}`;
+    const otherId = `storage-other-${Date.now()}`;
+    const fileName = "proof.txt";
+    await saveUserAttachment({
+      userId: ownerId,
+      storedName: fileName,
+      buffer: Buffer.from("verified-proof"),
+      contentType: "text/plain",
+    });
+
+    await saveUserAttachment({
+      userId: otherId,
+      storedName: "other-secret.txt",
+      buffer: Buffer.from("other-private"),
+      contentType: "text/plain",
+    });
+
+    const ownRead = await readUserAttachment({ userId: ownerId, fileName });
+    expect(ownRead?.buffer.toString("utf8")).toBe("verified-proof");
+    expect(await readUserAttachment({ userId: otherId, fileName })).toBeNull();
+    expect(await readUserAttachment({ userId: ownerId, fileName: "other-secret.txt" })).toBeNull();
+    expect(await readUserAttachment({ userId: ownerId, fileName: `../${otherId}/proof.txt` })).toBeNull();
+    expect(await readUserAttachment({ userId: ownerId, fileName: "evil.exe" })).toBeNull();
+
+    for (const idDir of [ownerId, otherId]) {
+      const dir = path.join(process.cwd(), "data", "uploads", idDir);
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+});

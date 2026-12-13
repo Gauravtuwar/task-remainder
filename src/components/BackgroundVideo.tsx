@@ -1,0 +1,110 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Pause, Play, VideoOff } from "lucide-react";
+import type { SeasonId } from "@/types/seasona";
+import { SEASON_THEMES } from "@/lib/seasons";
+
+export function BackgroundVideo({
+  season,
+  reducedMotion,
+}: {
+  season: SeasonId;
+  reducedMotion: boolean;
+}) {
+  const [paused, setPaused] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [prefersReduced, setPrefersReduced] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setPrefersReduced(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  const videoId = SEASON_THEMES[season].youtubeVideoId;
+  const disabled = reducedMotion || prefersReduced || hidden;
+
+  // YouTube embed with HD quality hint, muted autoplay, and seamless loop per active season
+  const embedSrc = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&loop=1&playlist=${videoId}&controls=0&showinfo=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&vq=hd1080&hd=1&enablejsapi=1`;
+
+  return (
+    <>
+      {!disabled && !paused && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        >
+          <iframe
+            key={videoId}
+            title={`Ambient ${SEASON_THEMES[season].name} background video`}
+            src={embedSrc}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            tabIndex={-1}
+            className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-0"
+            style={{
+              width: "max(100vw, 177.78vh)",
+              height: "max(100vh, 56.25vw)",
+            }}
+          />
+          {/* Light seasonal tint over the video so the footage stays vivid and clear */}
+          <div
+            className="absolute inset-0 transition-colors duration-500"
+            style={{
+              backgroundColor: "var(--bg-canvas)",
+              opacity: 0.18,
+            }}
+          />
+        </div>
+      )}
+
+      {/* Accessible Pause/Hide control for auto-playing background video (WCAG 2.2.2) */}
+      {!reducedMotion && !prefersReduced && (
+        <div className="fixed bottom-16 left-4 z-40 flex items-center gap-1.5 lg:bottom-4">
+          {!hidden && (
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? "Play background video" : "Pause background video"}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md"
+              style={{
+                backgroundColor: "var(--bg-nav)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {paused ? (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Play video
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  Pause video
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setHidden((h) => !h)}
+            aria-label={hidden ? "Show background video" : "Hide background video"}
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md"
+            style={{
+              backgroundColor: "var(--bg-nav)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+            {hidden ? "Show video" : "Hide"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

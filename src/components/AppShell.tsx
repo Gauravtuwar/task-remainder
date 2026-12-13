@@ -1,0 +1,426 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BarChart3,
+  Bell,
+  Calendar,
+  CalendarClock,
+  CheckSquare,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  Menu,
+  NotebookPen,
+  Settings,
+  Sparkles,
+  Sun,
+  Sunrise,
+  User,
+  X,
+} from "lucide-react";
+import type { SeasonId } from "@/types/seasona";
+import { SEASON_THEMES } from "@/lib/seasons";
+import { NotificationBellPanel } from "./NotificationBellPanel";
+import { VoiceAssistantPanel } from "./VoiceAssistantPanel";
+import { SeasonBadge, SeasonIcon } from "./SeasonBadge";
+import { SeasonaBrand } from "./SeasonaBrand";
+import { useSeasona } from "./SeasonaProvider";
+
+const NAV_ITEMS = [
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, easy: true },
+  { href: "/today", label: "Today", icon: Sun, easy: true },
+  { href: "/upcoming", label: "Upcoming", icon: CalendarClock, easy: false },
+  { href: "/tasks", label: "All Tasks", icon: CheckSquare, easy: true },
+  { href: "/calendar", label: "Calendar", icon: Calendar, easy: true },
+  { href: "/routines", label: "Daily Routine", icon: Sunrise, easy: true },
+  { href: "/notes", label: "Notes", icon: NotebookPen, easy: false },
+  { href: "/insights", label: "Insights", icon: BarChart3, easy: false },
+  { href: "/notifications", label: "Notifications", icon: Bell, easy: false },
+  { href: "/settings", label: "Settings", icon: Settings, easy: true },
+];
+
+export function AppShell({
+  children,
+  onTaskMutated,
+}: {
+  children: React.ReactNode;
+  onTaskMutated?: () => void;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, setUser, activeSeason, updatePreferencesState, showToast } = useSeasona();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+
+  const easyMode = Boolean(user?.preferences.easyMode);
+  const visibleNav = easyMode ? NAV_ITEMS.filter((item) => item.easy) : NAV_ITEMS;
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    router.push("/login");
+    router.refresh();
+  };
+
+  const handleSelectSeason = async (season: SeasonId | "auto") => {
+    setThemeMenuOpen(false);
+    if (season === "auto") {
+      await updatePreferencesState({ themeMode: "auto" });
+      showToast("Seasonal theme set to automatic.");
+    } else {
+      await updatePreferencesState({ themeMode: "manual", manualSeason: season });
+      showToast(`Switched to ${SEASON_THEMES[season].name} theme.`);
+    }
+  };
+
+  const initials = (user?.profile.fullName || "T")
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="relative z-10 flex min-h-screen flex-col lg:flex-row">
+      {/* Desktop Sidebar */}
+      <aside
+        className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:px-4 lg:py-6"
+        style={{
+          backgroundColor: "var(--bg-nav)",
+          borderColor: "var(--border-subtle)",
+          backdropFilter: "blur(10px)",
+        }}
+      >
+        <div className="px-2">
+          <SeasonaBrand href="/dashboard" />
+        </div>
+
+        <nav aria-label="Primary" className="mt-7 flex-1 space-y-1">
+          {visibleNav.map((item) => {
+            const active = pathname === item.href;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-xl px-3.5 ${
+                  easyMode ? "py-3.5 text-base" : "py-2.5 text-sm"
+                } font-semibold transition-colors`}
+                style={{
+                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--text-secondary)",
+                }}
+              >
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div
+          className="mt-4 rounded-2xl border p-3.5"
+          style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold" style={{ color: "var(--text-primary)" }}>
+              Easy Mode
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={easyMode}
+              onClick={() => updatePreferencesState({ easyMode: !easyMode })}
+              className="rounded-full px-3 py-1 text-xs font-bold transition-colors"
+              style={{
+                backgroundColor: easyMode ? "var(--accent)" : "var(--bg-surface)",
+                color: easyMode ? "var(--accent-contrast)" : "var(--text-secondary)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              {easyMode ? "ON" : "OFF"}
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+            Larger text, larger buttons, and simpler menus.
+          </p>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Navigation Bar */}
+        <header
+          className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3 py-3 sm:gap-3 sm:px-6"
+          style={{
+            backgroundColor: "var(--bg-nav)",
+            borderColor: "var(--border-subtle)",
+            backdropFilter: "blur(10px)",
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border lg:hidden"
+              style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface)" }}
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0 truncate lg:hidden">
+              <SeasonaBrand href="/dashboard" />
+            </div>
+            <div className="hidden sm:block">
+              <SeasonBadge season={activeSeason} />
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            {/* Quick Seasonal Switcher */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setThemeMenuOpen((o) => !o)}
+                aria-expanded={themeMenuOpen}
+                aria-label="Change seasonal theme"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <SeasonIcon season={activeSeason} className="h-4 w-4" />
+                <span className="hidden md:inline">
+                  {user?.preferences.themeMode === "auto"
+                    ? `Auto (${SEASON_THEMES[activeSeason].name})`
+                    : SEASON_THEMES[activeSeason].name}
+                </span>
+              </button>
+
+              {themeMenuOpen && (
+                <div
+                  className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border p-2 shadow-xl"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    boxShadow: "var(--shadow-elevated)",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSeason("auto")}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:opacity-80"
+                    style={{
+                      backgroundColor:
+                        user?.preferences.themeMode === "auto" ? "var(--accent-soft)" : "transparent",
+                    }}
+                  >
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    Automatic (By Local Season)
+                  </button>
+                  <div className="my-1.5 border-t" style={{ borderColor: "var(--border-subtle)" }} />
+                  {(Object.keys(SEASON_THEMES) as SeasonId[]).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => handleSelectSeason(s)}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:opacity-80"
+                      style={{
+                        backgroundColor:
+                          user?.preferences.themeMode === "manual" &&
+                          user.preferences.manualSeason === s
+                            ? "var(--accent-soft)"
+                            : "transparent",
+                      }}
+                    >
+                      <SeasonIcon season={s} className="h-4 w-4" />
+                      <span>
+                        {SEASON_THEMES[s].name} ({SEASON_THEMES[s].indianName})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <VoiceAssistantPanel onTaskMutated={onTaskMutated} />
+
+            <NotificationBellPanel onTaskMutated={onTaskMutated} />
+
+            {/* Profile Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((o) => !o)}
+                aria-expanded={profileMenuOpen}
+                aria-label="Open profile menu"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-2.5 py-1.5"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <span
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                >
+                  {initials}
+                </span>
+                <span className="hidden max-w-[120px] truncate text-sm font-semibold md:inline">
+                  {user?.profile.fullName || "Account"}
+                </span>
+              </button>
+
+              {profileMenuOpen && (
+                <div
+                  className="absolute right-0 z-50 mt-2 w-56 rounded-2xl border p-2 shadow-xl"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    boxShadow: "var(--shadow-elevated)",
+                  }}
+                >
+                  <div className="border-b px-3 py-2" style={{ borderColor: "var(--border-subtle)" }}>
+                    <p className="truncate text-sm font-bold">{user?.profile.fullName}</p>
+                    <p className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
+                      {user?.email}
+                    </p>
+                  </div>
+                  <Link
+                    href="/profile"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium hover:opacity-80"
+                  >
+                    <User className="h-4 w-4" aria-hidden="true" />
+                    Profile
+                  </Link>
+                  <Link
+                    href="/settings"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium hover:opacity-80"
+                  >
+                    <Settings className="h-4 w-4" aria-hidden="true" />
+                    Settings
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {user && !user.emailVerified && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-xs font-medium sm:px-6"
+            style={{ backgroundColor: "var(--badge-warn-bg)", color: "var(--badge-warn-text)", borderColor: "var(--border-subtle)" }}
+          >
+            <span>Please verify your email address ({user.email}) to ensure seamless account recovery.</span>
+            <Link href="/verify-email" className="font-bold underline">
+              Verify email &rarr;
+            </Link>
+          </div>
+        )}
+
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          <div className="mx-auto max-w-6xl">{children}</div>
+        </main>
+      </div>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileNavOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label="Mobile Navigation"
+            className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r p-5 shadow-2xl"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex items-center justify-between">
+              <SeasonaBrand href="/dashboard" />
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Close navigation menu"
+                className="rounded-lg p-2"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <nav aria-label="Mobile" className="mt-6 flex-1 space-y-1 overflow-y-auto">
+              {visibleNav.map((item) => {
+                const active = pathname === item.href;
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileNavOpen(false)}
+                    className="flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold"
+                    style={{
+                      backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                      color: active ? "var(--accent)" : "var(--text-secondary)",
+                    }}
+                  >
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Quick Bar */}
+      <nav
+        aria-label="Quick mobile navigation"
+        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t py-1.5 lg:hidden"
+        style={{
+          backgroundColor: "var(--bg-nav)",
+          borderColor: "var(--border-subtle)",
+          backdropFilter: "blur(10px)",
+        }}
+      >
+        {[
+          { href: "/dashboard", label: "Home", icon: LayoutDashboard },
+          { href: "/today", label: "Today", icon: Sun },
+          { href: "/tasks", label: "Tasks", icon: ListChecks },
+          { href: "/calendar", label: "Calendar", icon: Calendar },
+          { href: "/settings", label: "Settings", icon: Settings },
+        ].map((item) => {
+          const active = pathname === item.href;
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="flex min-h-[44px] min-w-[56px] flex-col items-center justify-center rounded-lg px-2 py-1 text-[11px] font-semibold"
+              style={{ color: active ? "var(--accent)" : "var(--text-muted)" }}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

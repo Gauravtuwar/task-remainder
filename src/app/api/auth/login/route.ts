@@ -1,0 +1,66 @@
+import { NextResponse } from "next/server";
+import { setSessionCookie } from "@/lib/auth";
+import { jsonError } from "@/lib/api-helpers";
+import { createSessionRecord, findUserByEmail } from "@/lib/db/repository";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyPassword, verifySameOriginRequest } from "@/lib/security";
+import { loginSchema } from "@/lib/validation";
+
+export async function POST(request: Request) {
+  if (!verifySameOriginRequest(request)) {
+    return jsonError("Cross-origin request rejected.", 403);
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`login:${ip}`, 20, 60_000);
+  if (!limit.allowed) {
+    return jsonError(
+      `Too many login attempts. Please wait ${limit.retryAfterSeconds} seconds.`,
+      429,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("Invalid JSON request body.", 400);
+  }
+
+  const parsed = loginSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(parsed.error.issues[0]?.message || "Invalid credentials.", 400);
+  }
+
+  const { email, password, rememberMe } = parsed.data;
+  const user = await findUserByEmail(email);
+
+  if (!user || !user.passwordHash) {
+    return jsonError(
+      user && user.authProvider === "google"
+        ? "This account uses Google Sign-In. Please continue with Google."
+        : "Incorrect email address or password.",
+      401,
+    );
+  }
+
+  if (!verifyPassword(password, user.passwordHash)) {
+    return jsonError("Incorrect email address or password.", 401);
+  }
+
+  const session = await createSessionRecord(
+    user.id,
+    Boolean(rememberMe),
+    request.headers.get("user-agent") || "",
+  );
+  await setSessionCookie(session.rawToken, session.expiresAt, request);
+
+  return NextResponse.json({
+    message: "Signed in successfully.",
+    user: {
+      id: user.id,
+      email: user.email,
+      emailVerified: user.emailVerified,
+    },
+  });
+}

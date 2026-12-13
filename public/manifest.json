@@ -1,0 +1,66 @@
+{
+  "name": "TASKER — Plan with purpose. Stay in sync. Make every day count.",
+  "short_name": "TASKER",
+  "description": "Seasonal Smart Daily Planner & Life Management Platform designed to be simple, calm, and reliable every day.",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F7F9FF",
+  "theme_color": "#3559B8",
+  "categories": ["productivity", "lifestyle"],
+  "shortcuts": [
+    {
+      "name": "Today's Tasks",
+      "short_name": "Today",
+      "url": "/today",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Smart Widget",
+      "short_name": "Widget",
+      "url": "/widget",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Habit Tracker",
+      "short_name": "Habits",
+      "url": "/habits",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Calendar",
+      "short_name": "Calendar",
+      "url": "/calendar",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
+  "widgets": [
+    {
+      "name": "TASKER Daily Summary",
+      "short_name": "TASKER",
+      "description": "Remaining tasks, fire streak, Gems balance, and daily progress.",
+      "tag": "tasker-daily-widget",
+      "ms_ac_template": "/widget",
+      "data": "/api/widget",
+      "type": "application/json",
+      "auth": true,
+      "update": 900,
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

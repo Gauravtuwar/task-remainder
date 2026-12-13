@@ -1,0 +1,782 @@
+"use client";
+
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Copy,
+  Download,
+  ExternalLink,
+  Plus,
+  RefreshCw,
+  Upload,
+} from "lucide-react";
+import type { TaskRecord } from "@/types/seasona";
+import { AppShell } from "@/components/AppShell";
+import { useSeasona } from "@/components/SeasonaProvider";
+import { TaskFormModal } from "@/components/TaskFormModal";
+import {
+  addDaysToDateString,
+  formatReadableDate,
+  formatTimeDisplay,
+  getTodayDateString,
+  resolveDeviceTimeZone,
+} from "@/lib/dates";
+
+type CalView = "month" | "week" | "day" | "agenda";
+
+const CATEGORY_COLORS: Record<string, string> = {
+  Personal: "#3B82F6",
+  Study: "#8B5CF6",
+  Work: "#EA580C",
+  Health: "#10B981",
+  Family: "#EC4899",
+  Shopping: "#F59E0B",
+  Exercise: "#06B6D4",
+  Other: "#64748B",
+};
+
+interface CalendarIntegrationsState {
+  googleConfigured: boolean;
+  google: { status: string; lastSyncedAt: string | null; syncError: string | null };
+  apple: { status: string; feedUrl: string | null };
+}
+
+function CalendarPageInner() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const { user, showToast, refreshNotifications } = useSeasona();
+
+  const tz = resolveDeviceTimeZone(user?.profile.timezone);
+  const today = getTodayDateString(tz);
+  const [cursorDate, setCursorDate] = useState(today);
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [view, setView] = useState<CalView>("month");
+  const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalDate, setModalDate] = useState(today);
+  const [editingTask, setEditingTask] = useState<TaskRecord | null>(null);
+  const [dragTaskId, setDragTaskId] = useState<string | null>(null);
+  const [integrations, setIntegrations] = useState<CalendarIntegrationsState | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    const err = params.get("integrationError");
+    const ok = params.get("integrationSuccess");
+    if (err) showToast(err);
+    if (ok === "google") showToast("Google Calendar connected.");
+  }, [params, showToast]);
+
+  const loadData = useCallback(async () => {
+    const [tRes, iRes] = await Promise.all([
+      fetch("/api/tasks", { cache: "no-store" }),
+      fetch("/api/integrations/calendar", { cache: "no-store" }),
+    ]);
+    if (tRes.status === 401) {
+      router.push("/login");
+      return;
+    }
+    if (tRes.ok) {
+      const td = (await tRes.json()) as { tasks: TaskRecord[] };
+      setTasks(td.tasks || []);
+    }
+    if (iRes.ok) {
+      setIntegrations((await iRes.json()) as CalendarIntegrationsState);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadData]);
+
+  const tasksByDate = useMemo(() => {
+    const map = new Map<string, TaskRecord[]>();
+    for (const t of tasks) {
+      const list = map.get(t.scheduledDate) || [];
+      list.push(t);
+      map.set(t.scheduledDate, list);
+    }
+    return map;
+  }, [tasks]);
+
+  const handleDropOnDate = async (targetDate: string) => {
+    if (!dragTaskId) return;
+    const task = tasks.find((t) => t.id === dragTaskId);
+    setDragTaskId(null);
+    if (!task || task.scheduledDate === targetDate) return;
+
+    const res = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reschedule", scheduledDate: targetDate }),
+    });
+    if (res.ok) {
+      showToast(`Moved "${task.title}" to ${targetDate}.`);
+      loadData();
+      refreshNotifications();
+    }
+  };
+
+  const navigateStep = (dir: -1 | 1) => {
+    if (view === "day") {
+      setCursorDate((d) => addDaysToDateString(d, dir));
+    } else if (view === "week") {
+      setCursorDate((d) => addDaysToDateString(d, dir * 7));
+    } else {
+      const [y, m] = cursorDate.split("-").map(Number);
+      const next = new Date(Date.UTC(y, m - 1 + dir, 1));
+      setCursorDate(next.toISOString().slice(0, 10));
+    }
+  };
+
+  const navigateYear = (dir: -1 | 1) => {
+    const [y, m] = cursorDate.split("-").map(Number);
+    const next = new Date(Date.UTC(y + dir, m - 1, 1));
+    setCursorDate(next.toISOString().slice(0, 10));
+  };
+
+  const monthGridDays = useMemo(() => {
+    const [y, m] = cursorDate.split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const startDow = first.getUTCDay(); // 0=Sun
+    const weekStart = user?.preferences.weekStartsOn ?? 1;
+    const offset = (startDow - weekStart + 7) % 7;
+    const startDate = addDaysToDateString(first.toISOString().slice(0, 10), -offset);
+    return Array.from({ length: 42 }, (_, idx) => addDaysToDateString(startDate, idx));
+  }, [cursorDate, user?.preferences.weekStartsOn]);
+
+  const weekDays = useMemo(() => {
+    const [y, m, d] = cursorDate.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dow = dt.getUTCDay();
+    const weekStart = user?.preferences.weekStartsOn ?? 1;
+    const offset = (dow - weekStart + 7) % 7;
+    const start = addDaysToDateString(cursorDate, -offset);
+    return Array.from({ length: 7 }, (_, i) => addDaysToDateString(start, i));
+  }, [cursorDate, user?.preferences.weekStartsOn]);
+
+  const headerLabel = useMemo(() => {
+    const [y, m, d] = cursorDate.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (view === "day") {
+      return new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(dt);
+    }
+    return new Intl.DateTimeFormat("en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(dt);
+  }, [cursorDate, view]);
+
+  const handleImportIcs = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/calendar/import", { method: "POST", body: fd });
+    const data = (await res.json()) as { message?: string; error?: string };
+    showToast(data.message || data.error || "Import finished.");
+    loadData();
+    e.target.value = "";
+  };
+
+  const handleSyncGoogle = async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/integrations/google-calendar/sync", { method: "POST" });
+      const data = (await res.json()) as { message?: string; error?: string };
+      showToast(data.message || data.error || "Sync complete.");
+      loadData();
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const dayNames = useMemo(() => {
+    const base = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const start = user?.preferences.weekStartsOn ?? 1;
+    return [...base.slice(start), ...base.slice(0, start)];
+  }, [user?.preferences.weekStartsOn]);
+
+  return (
+    <AppShell onTaskMutated={loadData}>
+      <div className="space-y-6">
+        {/* Top Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
+              <CalendarIcon className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              Interactive Calendar
+            </h1>
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              Click any date to schedule, click any task to edit, or drag tasks across days.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTask(null);
+                setModalDate(cursorDate);
+                setModalOpen(true);
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New Event
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation & View Switcher */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigateYear(-1)}
+              aria-label="Previous year"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateStep(-1)}
+              aria-label="Previous period"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCursorDate(today);
+                setSelectedDate(today);
+              }}
+              className="min-h-[40px] rounded-xl border px-3.5 text-xs font-semibold"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateStep(1)}
+              aria-label="Next period"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateYear(1)}
+              aria-label="Next year"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <h2 className="ml-2 text-lg font-bold">{headerLabel}</h2>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Calendar views">
+            {(
+              [
+                { id: "month", label: "Monthly" },
+                { id: "week", label: "Weekly" },
+                { id: "day", label: "Daily" },
+                { id: "agenda", label: "Agenda" },
+              ] as const
+            ).map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={view === v.id}
+                onClick={() => setView(v.id)}
+                className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: view === v.id ? "var(--accent)" : "var(--bg-surface-soft)",
+                  color: view === v.id ? "var(--accent-contrast)" : "var(--text-secondary)",
+                }}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Calendar Views */}
+        {view === "month" && (
+          <div
+            className="overflow-hidden rounded-2xl border"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
+          >
+            <div className="grid grid-cols-7 border-b text-center text-xs font-bold uppercase" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}>
+              {dayNames.map((d) => (
+                <div key={d} className="py-2.5">
+                  {d}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {monthGridDays.map((dateStr) => {
+                const inMonth = dateStr.slice(0, 7) === cursorDate.slice(0, 7);
+                const isToday = dateStr === today;
+                const isSelected = dateStr === selectedDate;
+                const dayTasks = tasksByDate.get(dateStr) || [];
+                return (
+                  <div
+                    key={dateStr}
+                    onClick={() => setSelectedDate(dateStr)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDropOnDate(dateStr)}
+                    className="min-h-[104px] border-b border-r p-1.5 sm:p-2"
+                    style={{
+                      borderColor: isSelected ? "var(--accent)" : "var(--border-subtle)",
+                      backgroundColor: isToday ? "var(--accent-soft)" : inMonth ? "var(--bg-surface)" : "var(--bg-surface-soft)",
+                      opacity: inMonth ? 1 : 0.65,
+                      boxShadow: isSelected ? "inset 0 0 0 1px var(--accent)" : undefined,
+                    }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedDate(dateStr);
+                          setEditingTask(null);
+                          setModalDate(dateStr);
+                          setModalOpen(true);
+                        }}
+                        aria-label={`Add task on ${dateStr}`}
+                        className="rounded-md px-1.5 py-0.5 text-xs font-bold hover:underline"
+                        style={{ color: isToday ? "var(--accent)" : "var(--text-primary)" }}
+                      >
+                        {Number(dateStr.slice(8, 10))}
+                      </button>
+                    </div>
+                    <div className="mt-1 space-y-1">
+                      {dayTasks.slice(0, 3).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          draggable
+                          onDragStart={() => setDragTaskId(t.id)}
+                          onClick={() => {
+                            setEditingTask(t);
+                            setModalOpen(true);
+                          }}
+                          className={`block w-full truncate rounded-md px-1.5 py-1 text-left text-[11px] font-semibold text-white ${
+                            t.status === "completed" ? "line-through opacity-60" : ""
+                          }`}
+                          style={{ backgroundColor: CATEGORY_COLORS[t.categoryName] || "var(--accent)" }}
+                        >
+                          {t.startTime ? `${t.startTime} ` : ""}
+                          {t.title}
+                        </button>
+                      ))}
+                      {dayTasks.length > 3 && (
+                        <p className="px-1 text-[10px] font-semibold" style={{ color: "var(--text-muted)" }}>
+                          +{dayTasks.length - 3} more
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {view === "month" && (
+          <section
+            aria-label="Selected date schedule"
+            className="rounded-2xl border p-5"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold">
+                Tasks for {formatReadableDate(selectedDate, tz)} ({selectedDate})
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTask(null);
+                  setModalDate(selectedDate);
+                  setModalOpen(true);
+                }}
+                className="text-xs font-semibold underline"
+                style={{ color: "var(--accent)" }}
+              >
+                + Add task on {selectedDate}
+              </button>
+            </div>
+            {(tasksByDate.get(selectedDate) || []).length === 0 ? (
+              <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                No tasks scheduled for {selectedDate}.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {(tasksByDate.get(selectedDate) || []).map((t) => (
+                  <li key={t.id} className="flex items-center justify-between rounded-xl border px-3 py-2 text-xs" style={{ borderColor: "var(--border-subtle)" }}>
+                    <div>
+                      <span className={`font-semibold ${t.status === "completed" ? "line-through opacity-60" : ""}`}>
+                        {t.title}
+                      </span>
+                      <span className="ml-2" style={{ color: "var(--text-muted)" }}>
+                        {t.startTime ? formatTimeDisplay(t.startTime) : "Anytime"} · {t.categoryName}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTask(t);
+                        setModalOpen(true);
+                      }}
+                      className="font-semibold underline"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      Edit
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {view === "week" && (
+          <div className="grid gap-3 md:grid-cols-7">
+            {weekDays.map((dateStr) => {
+              const dayTasks = tasksByDate.get(dateStr) || [];
+              const isToday = dateStr === today;
+              return (
+                <div
+                  key={dateStr}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => handleDropOnDate(dateStr)}
+                  className="flex min-h-[260px] flex-col rounded-2xl border p-3"
+                  style={{
+                    backgroundColor: isToday ? "var(--accent-soft)" : "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: "var(--border-subtle)" }}>
+                    <span className="text-xs font-bold">{dateStr}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTask(null);
+                        setModalDate(dateStr);
+                        setModalOpen(true);
+                      }}
+                      aria-label={`Add event on ${dateStr}`}
+                      className="rounded-md p-1 hover:opacity-80"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {dayTasks.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        draggable
+                        onDragStart={() => setDragTaskId(t.id)}
+                        onClick={() => {
+                          setEditingTask(t);
+                          setModalOpen(true);
+                        }}
+                        className="block w-full rounded-xl border p-2 text-left text-xs font-semibold"
+                        style={{
+                          backgroundColor: "var(--bg-surface)",
+                          borderColor: CATEGORY_COLORS[t.categoryName] || "var(--accent)",
+                          borderLeftWidth: "4px",
+                        }}
+                      >
+                        <p className={t.status === "completed" ? "line-through opacity-60" : ""}>{t.title}</p>
+                        <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                          {t.startTime ? formatTimeDisplay(t.startTime) : "Anytime"}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {view === "day" && (
+          <div
+            className="rounded-2xl border p-5"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: "var(--border-subtle)" }}>
+              <h3 className="text-base font-bold">Schedule for {cursorDate}</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTask(null);
+                  setModalDate(cursorDate);
+                  setModalOpen(true);
+                }}
+                className="text-xs font-semibold underline"
+                style={{ color: "var(--accent)" }}
+              >
+                + Add task to this day
+              </button>
+            </div>
+            {(tasksByDate.get(cursorDate) || []).length === 0 ? (
+              <p className="py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+                No events scheduled for {cursorDate}.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2.5">
+                {(tasksByDate.get(cursorDate) || []).map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTask(t);
+                        setModalOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl border p-3.5 text-left"
+                      style={{
+                        borderColor: "var(--border-subtle)",
+                        borderLeftWidth: "5px",
+                        borderLeftColor: CATEGORY_COLORS[t.categoryName] || "var(--accent)",
+                      }}
+                    >
+                      <div>
+                        <p className={`text-sm font-bold ${t.status === "completed" ? "line-through opacity-60" : ""}`}>
+                          {t.title}
+                        </p>
+                        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                          {t.startTime ? formatTimeDisplay(t.startTime) : "Anytime"} · {t.categoryName} · {t.priority}
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                        Edit
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {view === "agenda" && (
+          <div
+            className="rounded-2xl border p-5"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <h3 className="text-base font-bold">Upcoming Agenda</h3>
+            {tasks.length === 0 ? (
+              <p className="py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+                No scheduled events yet.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                {tasks.slice(0, 40).map((t) => (
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div>
+                      <p className={`text-sm font-semibold ${t.status === "completed" ? "line-through opacity-60" : ""}`}>
+                        {t.title}
+                      </p>
+                      <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                        {t.scheduledDate} · {t.startTime ? formatTimeDisplay(t.startTime) : "Anytime"} · {t.categoryName}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTask(t);
+                        setModalOpen(true);
+                      }}
+                      className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
+                      View / Edit
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* External Calendar Integrations & ICS */}
+        <section
+          className="grid gap-5 rounded-2xl border p-6 lg:grid-cols-3"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          {/* ICS Import/Export */}
+          <div>
+            <h2 className="text-base font-bold">.ICS Export &amp; Import</h2>
+            <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+              Standard iCalendar (.ics) compatible with Apple Calendar, Outlook, and Google Calendar.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <a
+                href="/api/calendar/export?format=ics"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold"
+                style={{ borderColor: "var(--border-strong)" }}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Export .ics
+              </a>
+              <label
+                htmlFor="ics-import-input"
+                className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold"
+                style={{ borderColor: "var(--border-strong)" }}
+              >
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Import .ics
+              </label>
+              <input
+                id="ics-import-input"
+                type="file"
+                accept=".ics,text/calendar"
+                onChange={handleImportIcs}
+                className="visually-hidden"
+              />
+            </div>
+          </div>
+
+          {/* Apple Calendar Subscription Feed */}
+          <div>
+            <h2 className="text-base font-bold">Apple Calendar Subscription</h2>
+            <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+              Subscribe to your personal read-only TASKER calendar feed inside Apple Calendar (File &rarr; New Calendar Subscription).
+            </p>
+            {integrations?.apple.feedUrl ? (
+              <div className="mt-3 flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  aria-label="Apple Calendar ICS subscription URL"
+                  value={integrations.apple.feedUrl}
+                  className="min-h-[40px] flex-1 rounded-xl border px-3 text-xs"
+                  style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(integrations.apple.feedUrl || "");
+                    showToast("Subscription URL copied.");
+                  }}
+                  aria-label="Copy Apple Calendar URL"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border px-3 text-xs font-semibold"
+                  style={{ borderColor: "var(--border-strong)" }}
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  Copy
+                </button>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                Loading feed URL...
+              </p>
+            )}
+          </div>
+
+          {/* Google Calendar OAuth */}
+          <div>
+            <h2 className="text-base font-bold">Google Calendar Sync</h2>
+            <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+              {integrations?.google.status === "connected"
+                ? `Connected${integrations.google.lastSyncedAt ? ` · Last synced ${new Date(integrations.google.lastSyncedAt).toLocaleString()}` : ""}`
+                : integrations?.googleConfigured
+                  ? "Authorize TASKER to push pending tasks to your primary Google Calendar."
+                  : "Requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local to authorize."}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {integrations?.google.status === "connected" ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={handleSyncGoogle}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} aria-hidden="true" />
+                    Sync Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch("/api/integrations/calendar?provider=google", { method: "DELETE" });
+                      showToast("Google Calendar disconnected.");
+                      loadData();
+                    }}
+                    className="min-h-[42px] rounded-xl border px-3 py-2 text-xs font-semibold"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    Disconnect
+                  </button>
+                </>
+              ) : (
+                <a
+                  href="/api/integrations/google-calendar/connect"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold"
+                  style={{ borderColor: "var(--border-strong)" }}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  Connect Google Calendar
+                </a>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <TaskFormModal
+        open={modalOpen}
+        initialTask={editingTask}
+        defaultDate={modalDate}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingTask(null);
+        }}
+        onSaved={() => {
+          setModalOpen(false);
+          setEditingTask(null);
+          loadData();
+          refreshNotifications();
+        }}
+      />
+    </AppShell>
+  );
+}
+
+export default function CalendarPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm">Loading calendar...</div>}>
+      <CalendarPageInner />
+    </Suspense>
+  );
+}
