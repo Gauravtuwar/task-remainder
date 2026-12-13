@@ -165,11 +165,29 @@ Browser / PWA Client
 
 ---
 
-## GitHub Integration
+## Repository & Hosting
+
+- **GitHub Repository**: [https://github.com/Gauravtuwar/task-remainder](https://github.com/Gauravtuwar/task-remainder)
+- **Vercel Team / Scope**: `https://vercel.com/gauravtuwars-projects` (project: `task-remainder`)
+- **Live Production URL**: Configured once deployed on Vercel (`NEXT_PUBLIC_APP_URL`).
+
+---
+
+## GitHub Integration & Antigravity Update Workflow
 
 - Repository ignores `.env*` (except `.env.example`), `data/`, `node_modules/`, `.next/`, `.vercel/`, and `public/uploads/` via [`.gitignore`](.gitignore).
 - Never commit `.env.local` or secrets.
-- Standard workflow: run `npm run lint`, `npm test`, and `npm run build`, then commit and push to the `main` branch.
+- **Standard Antigravity → GitHub → Vercel workflow**:
+  ```bash
+  git status
+  npm run lint
+  npm test
+  npm run build
+  git add <files>
+  git commit -m "Describe update"
+  git push origin main
+  ```
+  Every push to `main` triggers an automatic Vercel production deployment when linked to GitHub.
 
 ---
 
