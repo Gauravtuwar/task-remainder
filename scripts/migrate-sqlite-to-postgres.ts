@@ -135,7 +135,7 @@ async function main() {
         const res = await client.query(
           `INSERT INTO ${spec.name} (${cols.join(", ")})
            VALUES (${placeholders})
-           ON CONFLICT ${spec.conflictTarget} DO NOTHING`,
+           ON CONFLICT DO NOTHING`,
           values,
         );
         inserted += res.rowCount ?? 0;
@@ -144,7 +144,29 @@ async function main() {
     }
 
     await client.query("COMMIT");
-    console.log("Migration completed cleanly.");
+
+    console.log("\nVerifying PostgreSQL row counts match or exceed SQLite:");
+    for (const spec of TABLES) {
+      const sqlExists = sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(spec.name) as { name?: string } | undefined;
+      if (!sqlExists) continue;
+      const srcCount = Number(
+        (sqlite.prepare(`SELECT COUNT(*) as c FROM ${spec.name}`).get() as { c: number }).c,
+      );
+      const pgRes = await client.query(`SELECT COUNT(*)::int as c FROM ${spec.name}`);
+      const dstCount = Number(pgRes.rows[0]?.c ?? 0);
+      if (dstCount < srcCount) {
+        throw new Error(
+          `Integrity check failed on ${spec.name}: SQLite has ${srcCount} rows, PostgreSQL has ${dstCount}.`,
+        );
+      }
+      if (srcCount > 0 || dstCount > 0) {
+        console.log(`  OK ${spec.name}: SQLite=${srcCount}, Postgres=${dstCount}`);
+      }
+    }
+
+    console.log("Migration and integrity verification completed cleanly.");
   } catch (err) {
     await client.query("ROLLBACK");
     console.error("Migration rolled back due to error:", err);
