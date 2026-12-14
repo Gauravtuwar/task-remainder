@@ -10,8 +10,8 @@ export async function POST(request: Request) {
   let icsText = "";
   const contentType = request.headers.get("content-type") || "";
   if (contentType.includes("multipart/form-data")) {
-    const fd = await request.formData();
-    const file = fd.get("file");
+    const fd = await request.formData().catch(() => null);
+    const file = fd?.get("file");
     if (file instanceof File) {
       icsText = await file.text();
     }

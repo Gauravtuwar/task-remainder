@@ -15,9 +15,11 @@ import { dbBool, isPostgresMode } from "../src/lib/db/client";
 import { readUserAttachment, saveUserAttachment } from "../src/lib/storage";
 import {
   createSignedOAuthState,
+  getCanonicalRequestOrigin,
   getRequestOrigin,
   hashPassword,
   verifyPassword,
+  verifySameOriginRequest,
   verifySignedOAuthState,
 } from "../src/lib/security";
 import { resetDbForTests } from "../src/lib/db/sqlite";
@@ -830,5 +832,44 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     await markEmailVerified(verifyUser.id);
     expect((await findUserById(verifyUser.id))?.emailVerified).toBe(true);
     expect(await consumeAuthToken(tok2, "verify_email")).toBeNull();
+  });
+
+  it("canonicalizes production request origin and validates forwarded same-origin requests", () => {
+    const prevVercelEnv = process.env.VERCEL_ENV;
+    const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+
+    try {
+      process.env.VERCEL_ENV = "production";
+      process.env.NEXT_PUBLIC_APP_URL = "\uFEFFhttps://task-remainder-puce.vercel.app/\r\n";
+
+      const aliasReq = new Request("https://task-remainder-gauravtuwars-projects.vercel.app/api/auth/google", {
+        method: "POST",
+        headers: {
+          host: "internal.vercel.local",
+          "x-forwarded-host": "task-remainder-gauravtuwars-projects.vercel.app",
+          "x-forwarded-proto": "https",
+          origin: "https://task-remainder-gauravtuwars-projects.vercel.app",
+        },
+      });
+      expect(getCanonicalRequestOrigin(aliasReq)).toBe("https://task-remainder-puce.vercel.app");
+      expect(verifySameOriginRequest(aliasReq)).toBe(true);
+
+      const previewReq = new Request("https://task-remainder-preview.vercel.app/api/auth/login", {
+        method: "POST",
+        headers: {
+          "x-forwarded-host": "task-remainder-preview.vercel.app",
+          "x-forwarded-proto": "https",
+          origin: "https://evil.example",
+        },
+      });
+      process.env.VERCEL_ENV = "preview";
+      expect(getCanonicalRequestOrigin(previewReq)).toBe("https://task-remainder-preview.vercel.app");
+      expect(verifySameOriginRequest(previewReq)).toBe(false);
+    } finally {
+      if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = prevVercelEnv;
+      if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
+    }
   });
 });

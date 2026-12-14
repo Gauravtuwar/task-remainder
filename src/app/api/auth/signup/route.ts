@@ -11,19 +11,11 @@ import {
 } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
-  getAppOrigin,
-  getRequestOrigin,
+  getCanonicalRequestOrigin,
   hashPassword,
   verifySameOriginRequest,
 } from "@/lib/security";
 import { signupSchema } from "@/lib/validation";
-
-function getVerificationOrigin(request: Request): string {
-  if (process.env.VERCEL_ENV === "production" && process.env.NEXT_PUBLIC_APP_URL) {
-    return getAppOrigin(request.url);
-  }
-  return getRequestOrigin(request);
-}
 
 export async function POST(request: Request) {
   if (!verifySameOriginRequest(request)) {
@@ -76,7 +68,7 @@ export async function POST(request: Request) {
     "verify_email",
     60 * 24,
   );
-  const origin = getVerificationOrigin(request);
+  const origin = getCanonicalRequestOrigin(request);
   const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
   const emailTemplate = buildEmailVerificationEmail(verifyUrl, fullName);
 

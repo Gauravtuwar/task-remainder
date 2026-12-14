@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isHttpsRequest } from "@/lib/auth";
 import { createOAuthStateRecord } from "@/lib/db/repository";
-import { createSignedOAuthState, getRequestOrigin } from "@/lib/security";
+import { createSignedOAuthState, getCanonicalRequestOrigin } from "@/lib/security";
 import { getGoogleOAuthConfig, isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -10,7 +10,7 @@ export const GOOGLE_OAUTH_FROM_COOKIE = "seasona_google_oauth_from";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const origin = getRequestOrigin(request);
+  const origin = getCanonicalRequestOrigin(request);
   const fromPage: "login" | "signup" =
     url.searchParams.get("from") === "signup" ? "signup" : "login";
   const secureCookie = isHttpsRequest(request);

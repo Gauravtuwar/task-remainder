@@ -142,6 +142,16 @@ export function getRequestOrigin(request: Request): string {
   return getAppOrigin(request.url);
 }
 
+export function getCanonicalRequestOrigin(request: Request): string {
+  if (
+    process.env.VERCEL_ENV === "production" &&
+    process.env.NEXT_PUBLIC_APP_URL
+  ) {
+    return getAppOrigin(request.url);
+  }
+  return getRequestOrigin(request);
+}
+
 export function verifySameOriginRequest(request: Request): boolean {
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
@@ -150,9 +160,11 @@ export function verifySameOriginRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true; // non-browser clients / curl / server calls
   const host = request.headers.get("host");
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0].trim();
   try {
     const parsedOrigin = new URL(origin);
     if (host && parsedOrigin.host === host) return true;
+    if (forwardedHost && parsedOrigin.host === forwardedHost) return true;
     const configuredOrigin = new URL(getAppOrigin(request.url));
     return parsedOrigin.origin === configuredOrigin.origin;
   } catch {

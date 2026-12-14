@@ -7,7 +7,7 @@ import {
   sendTransactionalEmail,
 } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { getRequestOrigin, verifySameOriginRequest } from "@/lib/security";
+import { getCanonicalRequestOrigin, verifySameOriginRequest } from "@/lib/security";
 import { forgotPasswordSchema } from "@/lib/validation";
 
 const GENERIC_SUCCESS_MESSAGE =
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   const user = await findUserByEmail(normalizedEmail);
   if (user) {
     const rawToken = await createAuthToken(user.id, user.email, "reset_password", 30);
-    const origin = getRequestOrigin(request);
+    const origin = getCanonicalRequestOrigin(request);
     const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
     const emailContent = buildPasswordResetEmail(resetUrl);
 

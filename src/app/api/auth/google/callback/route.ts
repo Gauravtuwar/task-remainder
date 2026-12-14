@@ -6,7 +6,7 @@ import {
   createSessionRecord,
   findOrCreateGoogleUser,
 } from "@/lib/db/repository";
-import { getRequestOrigin, verifySignedOAuthState } from "@/lib/security";
+import { getCanonicalRequestOrigin, verifySignedOAuthState } from "@/lib/security";
 import { getGoogleOAuthConfig, isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { GOOGLE_OAUTH_FROM_COOKIE, GOOGLE_OAUTH_STATE_COOKIE } from "../route";
@@ -34,7 +34,7 @@ function redirectWithCleanup(url: string, status = 302): NextResponse {
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const origin = getRequestOrigin(request);
+  const origin = getCanonicalRequestOrigin(request);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");

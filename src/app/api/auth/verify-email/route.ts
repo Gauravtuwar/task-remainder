@@ -14,21 +14,13 @@ import {
 } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
-  getAppOrigin,
-  getRequestOrigin,
+  getCanonicalRequestOrigin,
   verifySameOriginRequest,
 } from "@/lib/security";
 
-function getVerificationOrigin(request: Request): string {
-  if (process.env.VERCEL_ENV === "production" && process.env.NEXT_PUBLIC_APP_URL) {
-    return getAppOrigin(request.url);
-  }
-  return getRequestOrigin(request);
-}
-
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const origin = getVerificationOrigin(request);
+  const origin = getCanonicalRequestOrigin(request);
   const token = url.searchParams.get("token") || "";
 
   if (token.length < 10) {
@@ -155,7 +147,7 @@ export async function PUT(request: Request) {
     "verify_email",
     60 * 24,
   );
-  const origin = getVerificationOrigin(request);
+  const origin = getCanonicalRequestOrigin(request);
   const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
   const emailTemplate = buildEmailVerificationEmail(
     verifyUrl,
