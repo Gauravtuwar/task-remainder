@@ -169,7 +169,7 @@ Browser / PWA Client
 
 - **GitHub Repository**: [https://github.com/Gauravtuwar/task-remainder](https://github.com/Gauravtuwar/task-remainder)
 - **Vercel Team / Scope**: `https://vercel.com/gauravtuwars-projects` (project: `task-remainder`)
-- **Live Production URL**: Configured once deployed on Vercel (`NEXT_PUBLIC_APP_URL`).
+- **Live Production URL**: [https://task-remainder-puce.vercel.app](https://task-remainder-puce.vercel.app)
 
 ---
 

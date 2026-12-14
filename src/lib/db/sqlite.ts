@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -8,8 +9,10 @@ const globalForDb = globalThis as unknown as {
 };
 
 export function getDb(): DatabaseSync {
-  const targetPath =
-    process.env.SEASONA_DB_PATH || path.join(process.cwd(), "data", "seasona.db");
+  const defaultLocalPath = process.env.VERCEL
+    ? path.join(os.tmpdir(), "tasker-ephemeral.db")
+    : path.join(process.cwd(), "data", "seasona.db");
+  const targetPath = process.env.SEASONA_DB_PATH || defaultLocalPath;
 
   if (globalForDb.__seasonaDb && globalForDb.__seasonaDbPath === targetPath) {
     return globalForDb.__seasonaDb;

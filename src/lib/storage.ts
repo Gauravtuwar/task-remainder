@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
@@ -71,6 +72,13 @@ export function getContentTypeForExtension(ext: string): string {
   return EXT_CONTENT_TYPE_MAP[ext.toLowerCase()] || "application/octet-stream";
 }
 
+function getLocalUploadDir(userId: string): string {
+  const baseDir = process.env.VERCEL
+    ? path.join(os.tmpdir(), "tasker-uploads")
+    : path.join(process.cwd(), "data", "uploads");
+  return path.join(baseDir, userId);
+}
+
 export async function saveUserAttachment(params: {
   userId: string;
   storedName: string;
@@ -95,7 +103,7 @@ export async function saveUserAttachment(params: {
     return { provider: "supabase" };
   }
 
-  const uploadDir = path.join(process.cwd(), "data", "uploads", params.userId);
+  const uploadDir = getLocalUploadDir(params.userId);
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
@@ -137,7 +145,7 @@ export async function readUserAttachment(params: {
     }
   }
 
-  const localPath = path.join(process.cwd(), "data", "uploads", params.userId, safeName);
+  const localPath = path.join(getLocalUploadDir(params.userId), safeName);
   if (!fs.existsSync(localPath)) {
     return null;
   }
