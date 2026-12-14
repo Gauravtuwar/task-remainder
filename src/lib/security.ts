@@ -110,8 +110,11 @@ export function sanitizeText(input: string, maxLen = 2000): string {
 }
 
 export function getAppOrigin(requestUrl?: string): string {
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    return process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  const configured = process.env.NEXT_PUBLIC_APP_URL
+    ?.replace(/[\uFEFF\u200B\r\n]/g, "")
+    .trim();
+  if (configured) {
+    return configured.replace(/\/+$/, "");
   }
   if (requestUrl) {
     try {
