@@ -19,19 +19,30 @@ function LoginFormInner() {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(params.get("error"));
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendSuccess, setResendSuccess] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setNeedsVerification(false);
+    setResendSuccess(null);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, rememberMe }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        requiresEmailVerification?: boolean;
+      };
       if (!res.ok) {
+        if (data.requiresEmailVerification) {
+          setNeedsVerification(true);
+        }
         throw new Error(data.error || "Sign in failed.");
       }
       await refreshUser();
@@ -41,6 +52,31 @@ function LoginFormInner() {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!email.trim()) return;
+    setResendingVerification(true);
+    setResendSuccess(null);
+    try {
+      const res = await fetch("/api/auth/verify-email", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) {
+        setError(data.error || "Unable to resend verification email.");
+      } else {
+        setResendSuccess(
+          data.message || "Verification email sent! Please check your inbox.",
+        );
+      }
+    } catch {
+      setError("Network error while sending verification email.");
+    } finally {
+      setResendingVerification(false);
     }
   };
 
@@ -70,7 +106,28 @@ function LoginFormInner() {
               role="alert"
               className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
             >
-              {error}
+              <p>{error}</p>
+              {needsVerification && (
+                <button
+                  type="button"
+                  disabled={resendingVerification}
+                  onClick={handleResendVerification}
+                  className="mt-2 inline-flex items-center gap-1.5 font-bold underline disabled:opacity-60"
+                >
+                  {resendingVerification
+                    ? "Sending verification email..."
+                    : "Resend verification email"}
+                </button>
+              )}
+            </div>
+          )}
+
+          {resendSuccess && (
+            <div
+              role="status"
+              className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+            >
+              {resendSuccess}
             </div>
           )}
 

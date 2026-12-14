@@ -10,7 +10,7 @@ import {
 } from "../src/lib/dates";
 import { generateOccurrenceDates } from "../src/lib/recurrence";
 import { buildIcsCalendar, parseIcsEvents } from "../src/lib/ics";
-import { buildPasswordResetEmail } from "../src/lib/email";
+import { buildEmailVerificationEmail, buildPasswordResetEmail } from "../src/lib/email";
 import { dbBool, isPostgresMode } from "../src/lib/db/client";
 import { readUserAttachment, saveUserAttachment } from "../src/lib/storage";
 import {
@@ -790,5 +790,45 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
+  });
+
+  it("generates branded verification emails, invalidates prior tokens on resend, rejects expired/reused tokens", async () => {
+    const verifyUser = await createUserAccount({
+      email: "verify.flow@tasker.test",
+      fullName: "Verify <Tester>",
+      passwordHash: hashPassword("VerifyTasker#2026"),
+      authProvider: "email",
+      emailVerified: false,
+    });
+    expect(verifyUser.emailVerified).toBe(false);
+
+    // Expired token is rejected cleanly
+    const expiredTok = await createAuthToken(verifyUser.id, verifyUser.email, "verify_email", -1);
+    expect(await validateAuthToken(expiredTok, "verify_email")).toBeNull();
+    expect(await consumeAuthToken(expiredTok, "verify_email")).toBeNull();
+
+    // Requesting a new verification token invalidates any older unused token
+    const tok1 = await createAuthToken(verifyUser.id, verifyUser.email, "verify_email", 60 * 24);
+    const tok2 = await createAuthToken(verifyUser.id, verifyUser.email, "verify_email", 60 * 24);
+    expect(await validateAuthToken(tok1, "verify_email")).toBeNull();
+    expect(await consumeAuthToken(tok1, "verify_email")).toBeNull();
+    expect((await validateAuthToken(tok2, "verify_email"))?.userId).toBe(verifyUser.id);
+
+    // Branded HTML & plain-text verification email template
+    const verifyUrl = `https://task-remainder-puce.vercel.app/api/auth/verify-email?token=${encodeURIComponent(tok2)}`;
+    const verifyEmail = buildEmailVerificationEmail(verifyUrl, "Verify <Tester>");
+    expect(verifyEmail.subject).toBe("Verify Your TASKER Email Address");
+    expect(verifyEmail.html).toContain("Verify My Email");
+    expect(verifyEmail.html).toContain(verifyUrl);
+    expect(verifyEmail.html).toContain("Verify &lt;Tester&gt;");
+    expect(verifyEmail.text).toContain(verifyUrl);
+    expect(verifyEmail.text).toContain("24 hours");
+
+    // Valid token verifies once and rejects reuse
+    const consumed = await consumeAuthToken(tok2, "verify_email");
+    expect(consumed?.userId).toBe(verifyUser.id);
+    await markEmailVerified(verifyUser.id);
+    expect((await findUserById(verifyUser.id))?.emailVerified).toBe(true);
+    expect(await consumeAuthToken(tok2, "verify_email")).toBeNull();
   });
 });

@@ -34,7 +34,10 @@ function SignupFormInner() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(params.get("error"));
+  const [verificationSent, setVerificationSent] = useState(false);
   const [verificationPreview, setVerificationPreview] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   const strength = useMemo(() => getPasswordStrength(password), [password]);
 
@@ -69,16 +72,25 @@ function SignupFormInner() {
       });
       const data = (await res.json()) as {
         error?: string;
+        requiresEmailVerification?: boolean;
         emailDelivery?: { deliveredVia: string; previewUrl?: string };
       };
       if (!res.ok) {
+        if (data.requiresEmailVerification) {
+          setVerificationSent(true);
+          setResendMessage(data.error || "Please try resending the verification email.");
+          return;
+        }
         throw new Error(data.error || "Could not create account.");
       }
 
-      await refreshUser();
-      if (data.emailDelivery?.previewUrl) {
-        setVerificationPreview(data.emailDelivery.previewUrl);
+      if (data.requiresEmailVerification) {
+        setVerificationSent(true);
+        if (data.emailDelivery?.previewUrl) {
+          setVerificationPreview(data.emailDelivery.previewUrl);
+        }
       } else {
+        await refreshUser();
         router.push("/dashboard");
         router.refresh();
       }
@@ -86,6 +98,37 @@ function SignupFormInner() {
       setError(err instanceof Error ? err.message : "Signup failed.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setResending(true);
+    setResendMessage(null);
+    try {
+      const res = await fetch("/api/auth/verify-email", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = (await res.json()) as {
+        message?: string;
+        error?: string;
+        emailDelivery?: { previewUrl?: string };
+      };
+      if (!res.ok) {
+        setResendMessage(data.error || "Unable to resend verification email.");
+      } else {
+        setResendMessage(
+          data.message || "A new verification email has been sent to your inbox.",
+        );
+        if (data.emailDelivery?.previewUrl) {
+          setVerificationPreview(data.emailDelivery.previewUrl);
+        }
+      }
+    } catch {
+      setResendMessage("Network error while resending verification email.");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -105,7 +148,7 @@ function SignupFormInner() {
             boxShadow: "var(--shadow-elevated)",
           }}
         >
-          {verificationPreview ? (
+          {verificationSent || verificationPreview ? (
             <div className="space-y-4">
               <div
                 className="flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -113,28 +156,48 @@ function SignupFormInner() {
               >
                 <Check className="h-6 w-6" aria-hidden="true" />
               </div>
-              <h1 className="text-2xl font-bold">Account created!</h1>
+              <h1 className="text-2xl font-bold">Verify your email to continue</h1>
               <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-                Your account is ready. Because external SMTP email is not configured on this local server, you can verify your email directly using the secure link below:
+                {verificationPreview
+                  ? "Your account has been created. Because SMTP email is not configured on this local server, click the verification link below to activate your account:"
+                  : `We sent a verification email to ${email}. Click the "Verify My Email" button inside that email (valid for 24 hours) to activate your account before logging in.`}
               </p>
-              <a
-                href={verificationPreview}
-                className="block break-all rounded-xl border p-3 text-xs font-semibold underline"
-                style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--border-subtle)", color: "var(--accent)" }}
-              >
-                {verificationPreview}
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  router.push("/dashboard");
-                  router.refresh();
-                }}
-                className="min-h-[48px] w-full rounded-xl px-5 py-3 text-base font-semibold"
-                style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
-              >
-                Continue to Dashboard
-              </button>
+              {resendMessage && (
+                <div
+                  role="status"
+                  className="rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+                  style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--border-subtle)" }}
+                >
+                  {resendMessage}
+                </div>
+              )}
+              {verificationPreview && (
+                <a
+                  href={verificationPreview}
+                  className="block break-all rounded-xl border p-3 text-xs font-semibold underline"
+                  style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--border-subtle)", color: "var(--accent)" }}
+                >
+                  {verificationPreview}
+                </a>
+              )}
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  disabled={resending}
+                  onClick={handleResend}
+                  className="min-h-[48px] flex-1 rounded-xl border px-4 py-3 text-sm font-semibold disabled:opacity-60"
+                  style={{ borderColor: "var(--border-strong)" }}
+                >
+                  {resending ? "Resending..." : "Resend verification email"}
+                </button>
+                <Link
+                  href="/login"
+                  className="flex min-h-[48px] flex-1 items-center justify-center rounded-xl px-4 py-3 text-sm font-semibold"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                >
+                  Continue to Login
+                </Link>
+              </div>
             </div>
           ) : (
             <>

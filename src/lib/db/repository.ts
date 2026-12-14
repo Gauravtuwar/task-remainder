@@ -525,14 +525,13 @@ export async function createAuthToken(
   ttlMinutes = 30,
 ): Promise<string> {
   const ts = nowIso();
-  if (purpose === "reset_password") {
-    await dbRun(
-      `UPDATE auth_tokens SET used_at = ?
-       WHERE user_id = ? AND purpose = 'reset_password' AND used_at IS NULL`,
-      ts,
-      userId,
-    );
-  }
+  await dbRun(
+    `UPDATE auth_tokens SET used_at = ?
+     WHERE user_id = ? AND purpose = ? AND used_at IS NULL`,
+    ts,
+    userId,
+    purpose,
+  );
   const rawToken = generateOpaqueToken(32);
   const expiresAt = new Date(Date.now() + ttlMinutes * 60_000).toISOString();
   await dbRun(

@@ -1,16 +1,29 @@
 import { NextResponse } from "next/server";
-import { setSessionCookie } from "@/lib/auth";
 import { jsonError } from "@/lib/api-helpers";
 import {
   createAuthToken,
-  createSessionRecord,
   createUserAccount,
   findUserByEmail,
 } from "@/lib/db/repository";
-import { sendTransactionalEmail } from "@/lib/email";
+import {
+  buildEmailVerificationEmail,
+  sendTransactionalEmail,
+} from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { getAppOrigin, hashPassword, verifySameOriginRequest } from "@/lib/security";
+import {
+  getAppOrigin,
+  getRequestOrigin,
+  hashPassword,
+  verifySameOriginRequest,
+} from "@/lib/security";
 import { signupSchema } from "@/lib/validation";
+
+function getVerificationOrigin(request: Request): string {
+  if (process.env.VERCEL_ENV === "production" && process.env.NEXT_PUBLIC_APP_URL) {
+    return getAppOrigin(request.url);
+  }
+  return getRequestOrigin(request);
+}
 
 export async function POST(request: Request) {
   if (!verifySameOriginRequest(request)) {
@@ -57,27 +70,44 @@ export async function POST(request: Request) {
     timezone: timezone || "UTC",
   });
 
-  const rawVerifyToken = await createAuthToken(user.id, user.email, "verify_email", 60 * 24);
-  const verifyUrl = `${getAppOrigin(request.url)}/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
-
-  const emailResult = await sendTransactionalEmail({
-    to: user.email,
-    subject: "Verify your TASKER email address",
-    text: `Welcome to TASKER! Please verify your email by visiting: ${verifyUrl}`,
-    html: `<p>Welcome to <strong>TASKER</strong>, ${fullName}!</p><p><a href="${verifyUrl}">Verify your email address</a></p>`,
-    actionUrl: verifyUrl,
-  });
-
-  const session = await createSessionRecord(
+  const rawVerifyToken = await createAuthToken(
     user.id,
-    false,
-    request.headers.get("user-agent") || "",
+    user.email,
+    "verify_email",
+    60 * 24,
   );
-  await setSessionCookie(session.rawToken, session.expiresAt, request);
+  const origin = getVerificationOrigin(request);
+  const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
+  const emailTemplate = buildEmailVerificationEmail(verifyUrl, fullName);
+
+  let emailResult;
+  try {
+    emailResult = await sendTransactionalEmail({
+      to: user.email,
+      subject: emailTemplate.subject,
+      text: emailTemplate.text,
+      html: emailTemplate.html,
+      actionUrl: verifyUrl,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "SMTP send error";
+    console.error(`[TASKER Verification Email Error] Delivery failed for signup: ${msg}`);
+    return jsonError(
+      "Your account was created, but the verification email could not be delivered right now. Please click resend verification on the login page.",
+      502,
+      {
+        requiresEmailVerification: true,
+        email: user.email,
+      },
+    );
+  }
 
   return NextResponse.json(
     {
-      message: "Account created successfully.",
+      message:
+        "Account created! Please check your email and click Verify My Email before signing in.",
+      requiresEmailVerification: true,
+      email: user.email,
       user: {
         id: user.id,
         email: user.email,

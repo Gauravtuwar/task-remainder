@@ -203,6 +203,11 @@ export async function GET(request: Request) {
             `${origin}/${authPage}?error=${encodeURIComponent("Supabase did not return a verified Google email.")}`,
           );
         }
+        if (!sbUser.email_confirmed_at) {
+          return redirectWithCleanup(
+            `${origin}/${authPage}?error=${encodeURIComponent("Please verify your email address with Google before signing in.")}`,
+          );
+        }
 
         const localUser = await findOrCreateGoogleUser({
           email: sbUser.email,
@@ -216,7 +221,7 @@ export async function GET(request: Request) {
             (sbUser.user_metadata?.avatar_url as string | undefined) ||
             (sbUser.user_metadata?.picture as string | undefined) ||
             null,
-          emailVerified: Boolean(sbUser.email_confirmed_at ?? true),
+          emailVerified: true,
         });
         const session = await createSessionRecord(
           localUser.id,

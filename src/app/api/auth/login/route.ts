@@ -48,6 +48,13 @@ export async function POST(request: Request) {
     return jsonError("Incorrect email address or password.", 401);
   }
 
+  if (!user.emailVerified) {
+    return jsonError("Please verify your email address before logging in.", 403, {
+      requiresEmailVerification: true,
+      email: user.email,
+    });
+  }
+
   const session = await createSessionRecord(
     user.id,
     Boolean(rememberMe),
