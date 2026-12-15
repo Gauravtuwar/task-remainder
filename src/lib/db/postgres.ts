@@ -16,12 +16,19 @@ export function getDatabaseUrl(): string {
     process.env.POSTGRES_PRISMA_URL?.trim() ||
     process.env.SUPABASE_POSTGRES_URL?.trim() ||
     "";
-  const cleaned = raw.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
+  let cleaned = raw.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
   if (
     (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
     (cleaned.startsWith("'") && cleaned.endsWith("'"))
   ) {
-    return cleaned.slice(1, -1).trim();
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/^(DATABASE_URL|POSTGRES_URL)\s*=\s*/i, "").trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
   }
   return cleaned;
 }
@@ -40,6 +47,72 @@ export function sanitizePgConnectionString(connStr: string): string {
   }
 }
 
+export interface ParsedPgConfig {
+  user: string;
+  password: string;
+  host: string;
+  port: number;
+  database: string;
+}
+
+function safeDecodePart(raw: string): string {
+  if (!/%[0-9A-Fa-f]{2}/.test(raw)) return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export function parsePostgresConnectionConfig(connStr: string): ParsedPgConfig | null {
+  const match = connStr.match(
+    /^postgres(?:ql)?:\/\/([^:/?#]+):(.*)@([A-Za-z0-9.\-_]+)(?::(\d+))?\/([^?#]+)(?:\?.*)?$/i,
+  );
+  if (!match) return null;
+  const [, rawUser, rawPass, host, rawPort, rawDb] = match;
+  return {
+    user: safeDecodePart(rawUser),
+    password: safeDecodePart(rawPass),
+    host,
+    port: rawPort ? Number(rawPort) : 5432,
+    database: safeDecodePart(rawDb),
+  };
+}
+
+export function getPostgresDiagnosticMetadata(): {
+  schemeValid: boolean;
+  parsedStructurally: boolean;
+  port: number | null;
+  isPoolerHost: boolean;
+  userHasProjectRef: boolean;
+  passwordLooksPlaceholder: boolean;
+  passwordPresent: boolean;
+} {
+  const connStr = getDatabaseUrl();
+  const schemeValid = /^postgres(?:ql)?:\/\//i.test(connStr);
+  const parsed = parsePostgresConnectionConfig(connStr);
+  if (!parsed) {
+    return {
+      schemeValid,
+      parsedStructurally: false,
+      port: null,
+      isPoolerHost: connStr.includes("pooler.supabase.com"),
+      userHasProjectRef: false,
+      passwordLooksPlaceholder: /\[YOUR[-_]PASSWORD\]|YOUR_PASSWORD/i.test(connStr),
+      passwordPresent: false,
+    };
+  }
+  return {
+    schemeValid,
+    parsedStructurally: true,
+    port: parsed.port,
+    isPoolerHost: parsed.host.includes("pooler.supabase.com"),
+    userHasProjectRef: parsed.user.includes("."),
+    passwordLooksPlaceholder: /^\[.*\]$|YOUR[-_]PASSWORD/i.test(parsed.password),
+    passwordPresent: parsed.password.length > 0,
+  };
+}
+
 export function getPgPool(): Pool {
   const connStr = getDatabaseUrl();
   if (!connStr) {
@@ -50,17 +123,30 @@ export function getPgPool(): Pool {
     return globalForPg.__taskerPgPool;
   }
 
-  const isLocal =
-    connStr.includes("localhost") || connStr.includes("127.0.0.1");
-  const sanitizedConnStr = sanitizePgConnectionString(connStr);
+  const parsed = parsePostgresConnectionConfig(connStr);
+  const isLocal = parsed
+    ? parsed.host === "localhost" || parsed.host === "127.0.0.1"
+    : connStr.includes("localhost") || connStr.includes("127.0.0.1");
 
-  const pool = new Pool({
-    connectionString: sanitizedConnStr,
-    max: process.env.VERCEL ? 3 : 10,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 10_000,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
-  });
+  const pool = parsed
+    ? new Pool({
+        host: parsed.host,
+        port: parsed.port,
+        user: parsed.user,
+        password: parsed.password,
+        database: parsed.database,
+        max: process.env.VERCEL ? 3 : 10,
+        idleTimeoutMillis: 20_000,
+        connectionTimeoutMillis: 10_000,
+        ssl: isLocal ? false : { rejectUnauthorized: false },
+      })
+    : new Pool({
+        connectionString: sanitizePgConnectionString(connStr),
+        max: process.env.VERCEL ? 3 : 10,
+        idleTimeoutMillis: 20_000,
+        connectionTimeoutMillis: 10_000,
+        ssl: isLocal ? false : { rejectUnauthorized: false },
+      });
 
   globalForPg.__taskerPgPool = pool;
   globalForPg.__taskerPgUrl = connStr;
