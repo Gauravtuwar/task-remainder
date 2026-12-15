@@ -12,7 +12,7 @@ import { generateOccurrenceDates } from "../src/lib/recurrence";
 import { buildIcsCalendar, parseIcsEvents } from "../src/lib/ics";
 import { buildEmailVerificationEmail, buildPasswordResetEmail } from "../src/lib/email";
 import { dbBool, isPostgresMode } from "../src/lib/db/client";
-import { getDatabaseUrl } from "../src/lib/db/postgres";
+import { getDatabaseUrl, sanitizePgConnectionString } from "../src/lib/db/postgres";
 import { readUserAttachment, saveUserAttachment } from "../src/lib/storage";
 import {
   createSignedOAuthState,
@@ -881,6 +881,11 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
       delete process.env.DATABASE_URL;
       process.env.POSTGRES_URL = '\uFEFF"postgresql://user:pass@db.example.com:5432/postgres"\r\n';
       expect(getDatabaseUrl()).toBe("postgresql://user:pass@db.example.com:5432/postgres");
+      expect(
+        sanitizePgConnectionString(
+          "postgresql://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true",
+        ),
+      ).toBe("postgresql://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres");
     } finally {
       if (prevDb === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = prevDb;

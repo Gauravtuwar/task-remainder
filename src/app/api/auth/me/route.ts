@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { isPostgresMode } from "@/lib/db/client";
+import { dbGet, isPostgresMode } from "@/lib/db/client";
 import { isSmtpConfigured } from "@/lib/email";
 import { isWebPushConfigured } from "@/lib/push";
 import { isGoogleOAuthConfigured, isSupabaseConfigured } from "@/lib/supabase/config";
 
-export async function GET() {
+export async function GET(request: Request) {
   let user = null;
   try {
     user = await getCurrentUser();
@@ -14,6 +14,18 @@ export async function GET() {
     console.error(`[TASKER Auth Me Error] ${msg}`);
   }
   const postgres = isPostgresMode();
+  const checkDb = new URL(request.url).searchParams.get("checkDb") === "1";
+  let databaseConnected: boolean | undefined;
+  if (checkDb) {
+    try {
+      const ping = await dbGet<{ ok: number }>("SELECT 1 AS ok");
+      databaseConnected = Number(ping?.ok) === 1;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Database ping failed";
+      console.error(`[TASKER DB Health Error] ${msg}`);
+      databaseConnected = false;
+    }
+  }
   return NextResponse.json({
     user,
     capabilities: {
@@ -24,6 +36,7 @@ export async function GET() {
       smtpConfigured: isSmtpConfigured(),
       databaseMode: postgres ? "postgresql" : process.env.VERCEL ? "ephemeral_sqlite" : "sqlite",
       persistentDatabase: postgres || !process.env.VERCEL,
+      ...(checkDb ? { databaseConnected } : {}),
     },
   });
 }

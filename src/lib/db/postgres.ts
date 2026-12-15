@@ -26,6 +26,20 @@ export function getDatabaseUrl(): string {
   return cleaned;
 }
 
+export function sanitizePgConnectionString(connStr: string): string {
+  try {
+    const parsed = new URL(connStr);
+    parsed.searchParams.delete("sslmode");
+    parsed.searchParams.delete("pgbouncer");
+    parsed.searchParams.delete("uselibpqcompat");
+    return parsed.toString();
+  } catch {
+    return connStr
+      .replace(/([?&])(sslmode|pgbouncer|uselibpqcompat)=[^&]*(&|$)/gi, "$1")
+      .replace(/[?&]$/, "");
+  }
+}
+
 export function getPgPool(): Pool {
   const connStr = getDatabaseUrl();
   if (!connStr) {
@@ -38,11 +52,12 @@ export function getPgPool(): Pool {
 
   const isLocal =
     connStr.includes("localhost") || connStr.includes("127.0.0.1");
+  const sanitizedConnStr = sanitizePgConnectionString(connStr);
 
   const pool = new Pool({
-    connectionString: connStr,
-    max: 10,
-    idleTimeoutMillis: 30_000,
+    connectionString: sanitizedConnStr,
+    max: process.env.VERCEL ? 3 : 10,
+    idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
     ssl: isLocal ? false : { rejectUnauthorized: false },
   });
@@ -66,8 +81,12 @@ export async function ensurePgSchema(): Promise<Pool> {
 }
 
 async function initPgSchema(pool: Pool): Promise<void> {
-  await pool.query(`
-    CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Transaction-scoped advisory lock avoids concurrent DDL races and is PgBouncer transaction-mode safe
+    await client.query("SELECT pg_advisory_xact_lock(72839104)");
+    await client.query(`
 
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -483,4 +502,11 @@ async function initPgSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
   `);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 }
