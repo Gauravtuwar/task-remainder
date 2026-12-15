@@ -7,6 +7,7 @@ import { CheckCircle2, Globe, Mail, Settings } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { SeasonBadge } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
+import { readResponseJson } from "@/lib/http";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -14,10 +15,12 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!user) {
-      fetch("/api/auth/me").then(async (r) => {
-        const d = (await r.json()) as { user: unknown };
-        if (!d.user) router.push("/login");
-      });
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then(async (r) => {
+          const d = await readResponseJson<{ user: unknown }>(r);
+          if (!r.ok || !d?.user) router.push("/login");
+        })
+        .catch(() => router.push("/login"));
     }
   }, [user, router]);
 

@@ -12,21 +12,27 @@ export async function POST(request: Request) {
     return jsonError("Cross-origin request rejected.", 403);
   }
 
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (rawToken) {
-    await deleteSessionByToken(rawToken);
-  }
-  await clearSessionCookie(request);
-
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = await createSupabaseServerClient();
-      await supabase?.auth.signOut();
-    } catch {
-      // ignore
+  try {
+    const cookieStore = await cookies();
+    const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (rawToken) {
+      await deleteSessionByToken(rawToken);
     }
-  }
+    await clearSessionCookie(request);
 
-  return NextResponse.json({ message: "Signed out securely." });
+    if (isSupabaseConfigured()) {
+      try {
+        const supabase = await createSupabaseServerClient();
+        await supabase?.auth.signOut();
+      } catch {
+        // ignore
+      }
+    }
+
+    return NextResponse.json({ message: "Signed out securely." });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Logout error";
+    console.error(`[TASKER Logout Error] ${msg}`);
+    return jsonError("Unable to complete sign-out cleanly.", 500);
+  }
 }

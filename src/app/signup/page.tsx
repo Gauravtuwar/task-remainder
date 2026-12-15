@@ -7,6 +7,7 @@ import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { SeasonBadge } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
+import { readResponseJson } from "@/lib/http";
 
 function getPasswordStrength(pw: string): { score: number; label: string; color: string } {
   let score = 0;
@@ -70,21 +71,21 @@ function SignupFormInner() {
           timezone: detectedTz,
         }),
       });
-      const data = (await res.json()) as {
+      const data = await readResponseJson<{
         error?: string;
         requiresEmailVerification?: boolean;
         emailDelivery?: { deliveredVia: string; previewUrl?: string };
-      };
+      }>(res);
       if (!res.ok) {
-        if (data.requiresEmailVerification) {
+        if (data?.requiresEmailVerification) {
           setVerificationSent(true);
           setResendMessage(data.error || "Please try resending the verification email.");
           return;
         }
-        throw new Error(data.error || "Could not create account.");
+        throw new Error(data?.error || `Could not create account (${res.status}).`);
       }
 
-      if (data.requiresEmailVerification) {
+      if (data?.requiresEmailVerification) {
         setVerificationSent(true);
         if (data.emailDelivery?.previewUrl) {
           setVerificationPreview(data.emailDelivery.previewUrl);
@@ -110,18 +111,18 @@ function SignupFormInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      const data = (await res.json()) as {
+      const data = await readResponseJson<{
         message?: string;
         error?: string;
         emailDelivery?: { previewUrl?: string };
-      };
+      }>(res);
       if (!res.ok) {
-        setResendMessage(data.error || "Unable to resend verification email.");
+        setResendMessage(data?.error || "Unable to resend verification email.");
       } else {
         setResendMessage(
-          data.message || "A new verification email has been sent to your inbox.",
+          data?.message || "A new verification email has been sent to your inbox.",
         );
-        if (data.emailDelivery?.previewUrl) {
+        if (data?.emailDelivery?.previewUrl) {
           setVerificationPreview(data.emailDelivery.previewUrl);
         }
       }

@@ -20,18 +20,24 @@ export async function POST(request: Request) {
     return jsonError(parsed.error.issues[0]?.message || "Invalid password input.", 400);
   }
 
-  const user = await findUserById(auth.user.id);
-  if (!user || !user.passwordHash) {
-    return jsonError(
-      "Password change is only available for email/password accounts.",
-      400,
-    );
-  }
+  try {
+    const user = await findUserById(auth.user.id);
+    if (!user || !user.passwordHash) {
+      return jsonError(
+        "Password change is only available for email/password accounts.",
+        400,
+      );
+    }
 
-  if (!verifyPassword(parsed.data.currentPassword, user.passwordHash)) {
-    return jsonError("Current password is incorrect.", 401);
-  }
+    if (!verifyPassword(parsed.data.currentPassword, user.passwordHash)) {
+      return jsonError("Current password is incorrect.", 401);
+    }
 
-  await updateUserPasswordHash(user.id, hashPassword(parsed.data.newPassword));
-  return NextResponse.json({ message: "Password updated successfully." });
+    await updateUserPasswordHash(user.id, hashPassword(parsed.data.newPassword));
+    return NextResponse.json({ message: "Password updated successfully." });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Change Password Error] ${msg}`);
+    return jsonError("Unable to update password right now. Please try again.", 500);
+  }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Check, Flame, Plus, Trash2 } from "lucide-react";
 import type { HabitCategory, HabitRecord } from "@/types/seasona";
 import { useSeasona } from "./SeasonaProvider";
@@ -15,6 +16,7 @@ const HABIT_CATEGORIES: Array<{ value: HabitCategory; label: string }> = [
 ];
 
 export function HabitTrackerSection() {
+  const router = useRouter();
   const { showToast, refreshNotifications } = useSeasona();
   const [habits, setHabits] = useState<HabitRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,6 +29,10 @@ export function HabitTrackerSection() {
   const loadHabits = useCallback(async () => {
     try {
       const res = await fetch("/api/habits", { cache: "no-store" });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
       if (res.ok) {
         const d = (await res.json()) as { habits: HabitRecord[] };
         setHabits(d.habits || []);
@@ -35,7 +41,7 @@ export function HabitTrackerSection() {
     } finally {
       setLoading(false);
     }
-  }, [refreshNotifications]);
+  }, [refreshNotifications, router]);
 
   useEffect(() => {
     void loadHabits();

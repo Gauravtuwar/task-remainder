@@ -12,6 +12,7 @@ import { generateOccurrenceDates } from "../src/lib/recurrence";
 import { buildIcsCalendar, parseIcsEvents } from "../src/lib/ics";
 import { buildEmailVerificationEmail, buildPasswordResetEmail } from "../src/lib/email";
 import { dbBool, isPostgresMode } from "../src/lib/db/client";
+import { getDatabaseUrl } from "../src/lib/db/postgres";
 import { readUserAttachment, saveUserAttachment } from "../src/lib/storage";
 import {
   createSignedOAuthState,
@@ -870,6 +871,21 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
       else process.env.VERCEL_ENV = prevVercelEnv;
       if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
       else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
+    }
+  });
+
+  it("supports Vercel POSTGRES_URL fallback and sanitizes BOM/quotes cleanly", () => {
+    const prevDb = process.env.DATABASE_URL;
+    const prevPg = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATABASE_URL;
+      process.env.POSTGRES_URL = '\uFEFF"postgresql://user:pass@db.example.com:5432/postgres"\r\n';
+      expect(getDatabaseUrl()).toBe("postgresql://user:pass@db.example.com:5432/postgres");
+    } finally {
+      if (prevDb === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevDb;
+      if (prevPg === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPg;
     }
   });
 });

@@ -32,21 +32,32 @@ export async function GET(request: Request) {
     );
   }
 
-  const consumed = await consumeAuthToken(token, "verify_email");
-  if (!consumed) {
+  try {
+    const consumed = await consumeAuthToken(token, "verify_email");
+    if (!consumed) {
+      return NextResponse.redirect(
+        `${origin}/verify-email?status=error&reason=${encodeURIComponent(
+          "This verification link is invalid, expired, or has already been used.",
+        )}`,
+        302,
+      );
+    }
+
+    await markEmailVerified(consumed.userId);
+    return NextResponse.redirect(
+      `${origin}/verify-email?status=verified&email=${encodeURIComponent(consumed.email)}`,
+      302,
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Verify GET Error] ${msg}`);
     return NextResponse.redirect(
       `${origin}/verify-email?status=error&reason=${encodeURIComponent(
-        "This verification link is invalid, expired, or has already been used.",
+        "Unable to verify your email right now. Please try again.",
       )}`,
       302,
     );
   }
-
-  await markEmailVerified(consumed.userId);
-  return NextResponse.redirect(
-    `${origin}/verify-email?status=verified&email=${encodeURIComponent(consumed.email)}`,
-    302,
-  );
 }
 
 export async function POST(request: Request) {
@@ -65,19 +76,25 @@ export async function POST(request: Request) {
     return jsonError("A valid verification token is required.", 400);
   }
 
-  const consumed = await consumeAuthToken(body.token, "verify_email");
-  if (!consumed) {
-    return jsonError(
-      "This verification link is invalid, expired, or has already been used.",
-      400,
-    );
-  }
+  try {
+    const consumed = await consumeAuthToken(body.token, "verify_email");
+    if (!consumed) {
+      return jsonError(
+        "This verification link is invalid, expired, or has already been used.",
+        400,
+      );
+    }
 
-  await markEmailVerified(consumed.userId);
-  return NextResponse.json({
-    message: "Email verified successfully. Your account is now active.",
-    email: consumed.email,
-  });
+    await markEmailVerified(consumed.userId);
+    return NextResponse.json({
+      message: "Email verified successfully. Your account is now active.",
+      email: consumed.email,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Verify POST Error] ${msg}`);
+    return jsonError("Unable to verify email right now. Please try again.", 500);
+  }
 }
 
 export async function PUT(request: Request) {
@@ -104,75 +121,81 @@ export async function PUT(request: Request) {
     // Empty body supported when authenticated session is present
   }
 
-  const sessionUser = await getCurrentUser();
-  const targetUser = sessionUser
-    ? await findUserById(sessionUser.id)
-    : requestedEmail
-      ? await findUserByEmail(requestedEmail)
-      : null;
-
-  if (!sessionUser && !requestedEmail) {
-    return jsonError("Please enter your email address to resend verification.", 400);
-  }
-
-  const rateKeyEmail = targetUser?.email || requestedEmail || sessionUser?.email || ip;
-  const emailLimit = checkRateLimit(`verify-resend:email:${rateKeyEmail}`, 3, 5 * 60_000);
-  if (!emailLimit.allowed) {
-    return jsonError(
-      `Please wait ${emailLimit.retryAfterSeconds}s before requesting another verification email.`,
-      429,
-    );
-  }
-
-  // Generic response when unauthenticated & email doesn't match or is already verified
-  if (!targetUser) {
-    return NextResponse.json({
-      message:
-        "If an unverified account exists for this email address, a new verification email has been sent.",
-    });
-  }
-
-  if (targetUser.emailVerified) {
-    return NextResponse.json({
-      message: sessionUser
-        ? "Your email address is already verified."
-        : "If an unverified account exists for this email address, a new verification email has been sent.",
-      alreadyVerified: Boolean(sessionUser),
-    });
-  }
-
-  const rawToken = await createAuthToken(
-    targetUser.id,
-    targetUser.email,
-    "verify_email",
-    60 * 24,
-  );
-  const origin = getCanonicalRequestOrigin(request);
-  const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
-  const emailTemplate = buildEmailVerificationEmail(
-    verifyUrl,
-    sessionUser?.profile.fullName,
-  );
-
   try {
-    const emailResult = await sendTransactionalEmail({
-      to: targetUser.email,
-      subject: emailTemplate.subject,
-      text: emailTemplate.text,
-      html: emailTemplate.html,
-      actionUrl: verifyUrl,
-    });
+    const sessionUser = await getCurrentUser();
+    const targetUser = sessionUser
+      ? await findUserById(sessionUser.id)
+      : requestedEmail
+        ? await findUserByEmail(requestedEmail)
+        : null;
 
-    return NextResponse.json({
-      message: "A fresh verification email has been sent. Please check your inbox.",
-      emailDelivery: emailResult,
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "SMTP send error";
-    console.error(`[TASKER Verification Resend Error] Delivery failed: ${msg}`);
-    return jsonError(
-      "Unable to send the verification email right now. Please check SMTP configuration.",
-      502,
+    if (!sessionUser && !requestedEmail) {
+      return jsonError("Please enter your email address to resend verification.", 400);
+    }
+
+    const rateKeyEmail = targetUser?.email || requestedEmail || sessionUser?.email || ip;
+    const emailLimit = checkRateLimit(`verify-resend:email:${rateKeyEmail}`, 3, 5 * 60_000);
+    if (!emailLimit.allowed) {
+      return jsonError(
+        `Please wait ${emailLimit.retryAfterSeconds}s before requesting another verification email.`,
+        429,
+      );
+    }
+
+    // Generic response when unauthenticated & email doesn't match or is already verified
+    if (!targetUser) {
+      return NextResponse.json({
+        message:
+          "If an unverified account exists for this email address, a new verification email has been sent.",
+      });
+    }
+
+    if (targetUser.emailVerified) {
+      return NextResponse.json({
+        message: sessionUser
+          ? "Your email address is already verified."
+          : "If an unverified account exists for this email address, a new verification email has been sent.",
+        alreadyVerified: Boolean(sessionUser),
+      });
+    }
+
+    const rawToken = await createAuthToken(
+      targetUser.id,
+      targetUser.email,
+      "verify_email",
+      60 * 24,
     );
+    const origin = getCanonicalRequestOrigin(request);
+    const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
+    const emailTemplate = buildEmailVerificationEmail(
+      verifyUrl,
+      sessionUser?.profile.fullName,
+    );
+
+    try {
+      const emailResult = await sendTransactionalEmail({
+        to: targetUser.email,
+        subject: emailTemplate.subject,
+        text: emailTemplate.text,
+        html: emailTemplate.html,
+        actionUrl: verifyUrl,
+      });
+
+      return NextResponse.json({
+        message: "A fresh verification email has been sent. Please check your inbox.",
+        emailDelivery: emailResult,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "SMTP send error";
+      console.error(`[TASKER Verification Resend Error] Delivery failed: ${msg}`);
+      return jsonError(
+        "Unable to send the verification email right now. Please check SMTP configuration.",
+        502,
+      );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Verification Resend DB Error] ${msg}`);
+    return jsonError("Unable to process verification request right now. Please try again.", 500);
   }
 }

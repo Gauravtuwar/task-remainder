@@ -7,7 +7,7 @@ export interface EmailSendResult {
 
 function cleanEnv(val: string | undefined): string {
   if (!val) return "";
-  const trimmed = val.trim();
+  const trimmed = val.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
     (trimmed.startsWith("'") && trimmed.endsWith("'"))

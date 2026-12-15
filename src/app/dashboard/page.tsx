@@ -30,6 +30,7 @@ import {
   resolveDeviceTimeZone,
 } from "@/lib/dates";
 import { SEASON_THEMES } from "@/lib/seasons";
+import { readResponseJson } from "@/lib/http";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -72,10 +73,14 @@ export default function DashboardPage() {
   useEffect(() => {
     let active = true;
     if (!user) {
-      fetch("/api/auth/me").then(async (r) => {
-        const d = (await r.json()) as { user: unknown };
-        if (active && !d.user) router.push("/login");
-      });
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then(async (r) => {
+          const d = await readResponseJson<{ user: unknown }>(r);
+          if (active && (!r.ok || !d?.user)) router.push("/login");
+        })
+        .catch(() => {
+          if (active) router.push("/login");
+        });
     } else {
       fetch("/api/tasks", { cache: "no-store" })
         .then(async (res) => {

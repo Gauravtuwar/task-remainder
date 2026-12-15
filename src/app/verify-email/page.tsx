@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, MailCheck } from "lucide-react";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { useSeasona } from "@/components/SeasonaProvider";
+import { readResponseJson } from "@/lib/http";
 
 function VerifyEmailInner() {
   const params = useSearchParams();
@@ -45,8 +46,8 @@ function VerifyEmailInner() {
       body: JSON.stringify({ token }),
     })
       .then(async (res) => {
-        const d = (await res.json()) as { message?: string; error?: string };
-        if (!res.ok) throw new Error(d.error || "Verification failed.");
+        const d = await readResponseJson<{ message?: string; error?: string }>(res);
+        if (!res.ok) throw new Error(d?.error || "Verification failed.");
         if (!active) return;
         setStatus("verified");
         setMessage("Your account is now active.");
@@ -78,18 +79,18 @@ function VerifyEmailInner() {
           resendEmail.trim() ? { email: resendEmail.trim() } : {},
         ),
       });
-      const d = (await res.json()) as {
+      const d = await readResponseJson<{
         message?: string;
         error?: string;
         emailDelivery?: { previewUrl?: string };
-      };
+      }>(res);
       if (!res.ok) {
-        setResendNotice(d.error || "Unable to send verification link.");
+        setResendNotice(d?.error || "Unable to send verification link.");
       } else {
         setResendNotice(
-          d.message || "If an unverified account matches this email, a new verification link has been sent.",
+          d?.message || "If an unverified account matches this email, a new verification link has been sent.",
         );
-        if (d.emailDelivery?.previewUrl) {
+        if (d?.emailDelivery?.previewUrl) {
           setPreviewUrl(d.emailDelivery.previewUrl);
         }
       }

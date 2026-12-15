@@ -47,66 +47,72 @@ export async function POST(request: Request) {
   }
 
   const { fullName, email, password, timezone } = parsed.data;
-  const existing = await findUserByEmail(email);
-  if (existing) {
-    return jsonError("An account with this email address already exists.", 409);
-  }
-
-  const passwordHash = hashPassword(password);
-  const user = await createUserAccount({
-    email,
-    fullName,
-    passwordHash,
-    authProvider: "email",
-    emailVerified: false,
-    timezone: timezone || "UTC",
-  });
-
-  const rawVerifyToken = await createAuthToken(
-    user.id,
-    user.email,
-    "verify_email",
-    60 * 24,
-  );
-  const origin = getCanonicalRequestOrigin(request);
-  const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
-  const emailTemplate = buildEmailVerificationEmail(verifyUrl, fullName);
-
-  let emailResult;
   try {
-    emailResult = await sendTransactionalEmail({
-      to: user.email,
-      subject: emailTemplate.subject,
-      text: emailTemplate.text,
-      html: emailTemplate.html,
-      actionUrl: verifyUrl,
+    const existing = await findUserByEmail(email);
+    if (existing) {
+      return jsonError("An account with this email address already exists.", 409);
+    }
+
+    const passwordHash = hashPassword(password);
+    const user = await createUserAccount({
+      email,
+      fullName,
+      passwordHash,
+      authProvider: "email",
+      emailVerified: false,
+      timezone: timezone || "UTC",
     });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "SMTP send error";
-    console.error(`[TASKER Verification Email Error] Delivery failed for signup: ${msg}`);
-    return jsonError(
-      "Your account was created, but the verification email could not be delivered right now. Please click resend verification on the login page.",
-      502,
+
+    const rawVerifyToken = await createAuthToken(
+      user.id,
+      user.email,
+      "verify_email",
+      60 * 24,
+    );
+    const origin = getCanonicalRequestOrigin(request);
+    const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
+    const emailTemplate = buildEmailVerificationEmail(verifyUrl, fullName);
+
+    let emailResult;
+    try {
+      emailResult = await sendTransactionalEmail({
+        to: user.email,
+        subject: emailTemplate.subject,
+        text: emailTemplate.text,
+        html: emailTemplate.html,
+        actionUrl: verifyUrl,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "SMTP send error";
+      console.error(`[TASKER Verification Email Error] Delivery failed for signup: ${msg}`);
+      return jsonError(
+        "Your account was created, but the verification email could not be delivered right now. Please click resend verification on the login page.",
+        502,
+        {
+          requiresEmailVerification: true,
+          email: user.email,
+        },
+      );
+    }
+
+    return NextResponse.json(
       {
+        message:
+          "Account created! Please check your email and click Verify My Email before signing in.",
         requiresEmailVerification: true,
         email: user.email,
+        user: {
+          id: user.id,
+          email: user.email,
+          emailVerified: user.emailVerified,
+        },
+        emailDelivery: emailResult,
       },
+      { status: 201 },
     );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Signup Error] ${msg}`);
+    return jsonError("Unable to create your account right now. Please try again.", 500);
   }
-
-  return NextResponse.json(
-    {
-      message:
-        "Account created! Please check your email and click Verify My Email before signing in.",
-      requiresEmailVerification: true,
-      email: user.email,
-      user: {
-        id: user.id,
-        email: user.email,
-        emailVerified: user.emailVerified,
-      },
-      emailDelivery: emailResult,
-    },
-    { status: 201 },
-  );
 }

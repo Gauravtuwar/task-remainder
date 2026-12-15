@@ -7,6 +7,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { SeasonBadge } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
+import { readResponseJson } from "@/lib/http";
 
 function LoginFormInner() {
   const router = useRouter();
@@ -35,15 +36,15 @@ function LoginFormInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, rememberMe }),
       });
-      const data = (await res.json()) as {
+      const data = await readResponseJson<{
         error?: string;
         requiresEmailVerification?: boolean;
-      };
+      }>(res);
       if (!res.ok) {
-        if (data.requiresEmailVerification) {
+        if (data?.requiresEmailVerification) {
           setNeedsVerification(true);
         }
-        throw new Error(data.error || "Sign in failed.");
+        throw new Error(data?.error || `Sign in failed (${res.status}).`);
       }
       await refreshUser();
       router.push("/dashboard");
@@ -65,12 +66,12 @@ function LoginFormInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
       });
-      const data = (await res.json()) as { message?: string; error?: string };
+      const data = await readResponseJson<{ message?: string; error?: string }>(res);
       if (!res.ok) {
-        setError(data.error || "Unable to resend verification email.");
+        setError(data?.error || "Unable to resend verification email.");
       } else {
         setResendSuccess(
-          data.message || "Verification email sent! Please check your inbox.",
+          data?.message || "Verification email sent! Please check your inbox.",
         );
       }
     } catch {

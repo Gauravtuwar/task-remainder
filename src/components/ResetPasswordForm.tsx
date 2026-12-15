@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { readResponseJson } from "@/lib/http";
 
 export function ResetPasswordForm({ token }: { token: string | null }) {
   const [password, setPassword] = useState("");
@@ -23,16 +24,16 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
       cache: "no-store",
     })
       .then(async (res) => {
-        const d = (await res.json().catch(() => ({}))) as {
+        const d = await readResponseJson<{
           valid?: boolean;
           error?: string;
-        };
+        }>(res);
         if (!active) return;
-        if (res.ok && d.valid) {
+        if (res.ok && d?.valid) {
           setTokenValid(true);
         } else {
           setTokenValid(false);
-          setError(d.error || "This password reset link is invalid or has expired.");
+          setError(d?.error || "This password reset link is invalid or has expired.");
         }
       })
       .catch(() => {
@@ -63,10 +64,10 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password, confirmPassword }),
       });
-      const data = (await res.json()) as { error?: string; message?: string };
-      if (!res.ok) throw new Error(data.error || "Could not reset password.");
+      const data = await readResponseJson<{ error?: string; message?: string }>(res);
+      if (!res.ok) throw new Error(data?.error || `Could not reset password (${res.status}).`);
       setMessage(
-        data.message ||
+        data?.message ||
           "Your password has been updated. You can now sign in with your new password.",
       );
       setPassword("");

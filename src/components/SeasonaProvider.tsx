@@ -18,6 +18,7 @@ import type {
   UserPreferencesRecord,
 } from "@/types/seasona";
 import { detectSeasonForDate } from "@/lib/seasons";
+import { readResponseJson } from "@/lib/http";
 import { playNotificationSound, unlockAudioContext } from "@/lib/sound";
 import { BackgroundVideo } from "./BackgroundVideo";
 import { SeasonalBackdrop } from "./SeasonalBackdrop";
@@ -28,6 +29,8 @@ interface Capabilities {
   webPushConfigured: boolean;
   vapidPublicKey: string | null;
   smtpConfigured: boolean;
+  databaseMode?: "postgresql" | "sqlite" | "ephemeral_sqlite";
+  persistentDatabase?: boolean;
 }
 
 interface SeasonaContextValue {
@@ -132,10 +135,11 @@ export function SeasonaProvider({
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (!res.ok) return;
-      const data = (await res.json()) as {
+      const data = await readResponseJson<{
         user: AuthenticatedSessionUser | null;
         capabilities?: Capabilities;
-      };
+      }>(res);
+      if (!data) return;
       setUser(data.user);
       if (data.capabilities) setCapabilities(data.capabilities);
     } catch {
@@ -146,8 +150,15 @@ export function SeasonaProvider({
   useEffect(() => {
     let active = true;
     fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { user: AuthenticatedSessionUser | null; capabilities?: Capabilities } | null) => {
+      .then((res) =>
+        res.ok
+          ? readResponseJson<{
+              user: AuthenticatedSessionUser | null;
+              capabilities?: Capabilities;
+            }>(res)
+          : null,
+      )
+      .then((data) => {
         if (!active || !data) return;
         setUser(data.user);
         if (data.capabilities) setCapabilities(data.capabilities);

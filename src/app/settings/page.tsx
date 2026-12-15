@@ -28,6 +28,7 @@ import { SeasonIcon } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { SEASON_THEMES } from "@/lib/seasons";
 import { playNotificationSound, SOUND_OPTIONS } from "@/lib/sound";
+import { readResponseJson } from "@/lib/http";
 
 const COMMON_TIMEZONES = [
   "Asia/Kolkata",
@@ -77,10 +78,12 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!user) {
-      fetch("/api/auth/me").then(async (r) => {
-        const d = (await r.json()) as { user: unknown };
-        if (!d.user) router.push("/login");
-      });
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then(async (r) => {
+          const d = await readResponseJson<{ user: unknown }>(r);
+          if (!r.ok || !d?.user) router.push("/login");
+        })
+        .catch(() => router.push("/login"));
       return;
     }
     const t = setTimeout(() => {
@@ -110,8 +113,8 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fullName, bio, timezone, locationLabel }),
       });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not update profile.");
+      const data = await readResponseJson<{ error?: string }>(res);
+      if (!res.ok) throw new Error(data?.error || "Could not update profile.");
       await refreshUser();
       showToast("Profile updated.");
     } catch (err: unknown) {
@@ -125,19 +128,23 @@ export default function SettingsPage() {
     e.preventDefault();
     setPwMessage(null);
     setPwError(null);
-    const res = await fetch("/api/auth/change-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
-    });
-    const data = (await res.json()) as { message?: string; error?: string };
-    if (!res.ok) {
-      setPwError(data.error || "Could not change password.");
-    } else {
-      setPwMessage(data.message || "Password updated.");
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      });
+      const data = await readResponseJson<{ message?: string; error?: string }>(res);
+      if (!res.ok) {
+        setPwError(data?.error || "Could not change password.");
+      } else {
+        setPwMessage(data?.message || "Password updated.");
+        setCurrentPassword("");
+        setNewPassword("");
+        setConfirmPassword("");
+      }
+    } catch {
+      setPwError("Network error while changing password.");
     }
   };
 

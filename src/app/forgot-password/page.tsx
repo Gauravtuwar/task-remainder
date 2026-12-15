@@ -8,6 +8,7 @@ import { ResetPasswordForm } from "@/components/ResetPasswordForm";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { SeasonBadge } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
+import { readResponseJson } from "@/lib/http";
 
 function ForgotPasswordInner() {
   const params = useSearchParams();
@@ -30,13 +31,13 @@ function ForgotPasswordInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      const data = (await res.json()) as {
+      const data = await readResponseJson<{
         error?: string;
         message?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Request failed.");
+      }>(res);
+      if (!res.ok) throw new Error(data?.error || `Request failed (${res.status}).`);
       setMessage(
-        data.message ||
+        data?.message ||
           "If an account exists for this email address, password reset instructions have been sent.",
       );
     } catch (err: unknown) {

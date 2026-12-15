@@ -10,14 +10,20 @@ const globalForPg = globalThis as unknown as {
 };
 
 export function getDatabaseUrl(): string {
-  const raw = process.env.DATABASE_URL?.trim() || "";
+  const raw =
+    process.env.DATABASE_URL?.trim() ||
+    process.env.POSTGRES_URL?.trim() ||
+    process.env.POSTGRES_PRISMA_URL?.trim() ||
+    process.env.SUPABASE_POSTGRES_URL?.trim() ||
+    "";
+  const cleaned = raw.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
   if (
-    (raw.startsWith('"') && raw.endsWith('"')) ||
-    (raw.startsWith("'") && raw.endsWith("'"))
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
   ) {
-    return raw.slice(1, -1).trim();
+    return cleaned.slice(1, -1).trim();
   }
-  return raw;
+  return cleaned;
 }
 
 export function getPgPool(): Pool {

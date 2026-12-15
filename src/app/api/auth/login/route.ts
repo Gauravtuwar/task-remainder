@@ -33,41 +33,47 @@ export async function POST(request: Request) {
   }
 
   const { email, password, rememberMe } = parsed.data;
-  const user = await findUserByEmail(email);
+  try {
+    const user = await findUserByEmail(email);
 
-  if (!user || !user.passwordHash) {
-    return jsonError(
-      user && user.authProvider === "google"
-        ? "This account uses Google Sign-In. Please continue with Google."
-        : "Incorrect email address or password.",
-      401,
+    if (!user || !user.passwordHash) {
+      return jsonError(
+        user && user.authProvider === "google"
+          ? "This account uses Google Sign-In. Please continue with Google."
+          : "Incorrect email address or password.",
+        401,
+      );
+    }
+
+    if (!verifyPassword(password, user.passwordHash)) {
+      return jsonError("Incorrect email address or password.", 401);
+    }
+
+    if (!user.emailVerified) {
+      return jsonError("Please verify your email address before logging in.", 403, {
+        requiresEmailVerification: true,
+        email: user.email,
+      });
+    }
+
+    const session = await createSessionRecord(
+      user.id,
+      Boolean(rememberMe),
+      request.headers.get("user-agent") || "",
     );
-  }
+    await setSessionCookie(session.rawToken, session.expiresAt, request);
 
-  if (!verifyPassword(password, user.passwordHash)) {
-    return jsonError("Incorrect email address or password.", 401);
-  }
-
-  if (!user.emailVerified) {
-    return jsonError("Please verify your email address before logging in.", 403, {
-      requiresEmailVerification: true,
-      email: user.email,
+    return NextResponse.json({
+      message: "Signed in successfully.",
+      user: {
+        id: user.id,
+        email: user.email,
+        emailVerified: user.emailVerified,
+      },
     });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Login Error] ${msg}`);
+    return jsonError("Unable to complete sign-in right now. Please try again.", 500);
   }
-
-  const session = await createSessionRecord(
-    user.id,
-    Boolean(rememberMe),
-    request.headers.get("user-agent") || "",
-  );
-  await setSessionCookie(session.rawToken, session.expiresAt, request);
-
-  return NextResponse.json({
-    message: "Signed in successfully.",
-    user: {
-      id: user.id,
-      email: user.email,
-      emailVerified: user.emailVerified,
-    },
-  });
 }

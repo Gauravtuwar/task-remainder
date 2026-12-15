@@ -55,30 +55,36 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = await findUserByEmail(normalizedEmail);
-  if (user) {
-    const rawToken = await createAuthToken(user.id, user.email, "reset_password", 30);
-    const origin = getCanonicalRequestOrigin(request);
-    const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
-    const emailContent = buildPasswordResetEmail(resetUrl);
+  try {
+    const user = await findUserByEmail(normalizedEmail);
+    if (user) {
+      const rawToken = await createAuthToken(user.id, user.email, "reset_password", 30);
+      const origin = getCanonicalRequestOrigin(request);
+      const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      const emailContent = buildPasswordResetEmail(resetUrl);
 
-    try {
-      await sendTransactionalEmail({
-        to: user.email,
-        subject: emailContent.subject,
-        text: emailContent.text,
-        html: emailContent.html,
-        actionUrl: resetUrl,
-        requireSmtp: true,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "SMTP send error";
-      console.error(`[TASKER Reset Email Error] Failed to deliver reset email: ${msg}`);
-      return jsonError(
-        "Unable to send the password reset email right now. Please check your SMTP settings and try again.",
-        502,
-      );
+      try {
+        await sendTransactionalEmail({
+          to: user.email,
+          subject: emailContent.subject,
+          text: emailContent.text,
+          html: emailContent.html,
+          actionUrl: resetUrl,
+          requireSmtp: true,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "SMTP send error";
+        console.error(`[TASKER Reset Email Error] Failed to deliver reset email: ${msg}`);
+        return jsonError(
+          "Unable to send the password reset email right now. Please check your SMTP settings and try again.",
+          502,
+        );
+      }
     }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database error";
+    console.error(`[TASKER Forgot Password Error] ${msg}`);
+    return jsonError("Unable to process password reset right now. Please try again.", 500);
   }
 
   // Never disclose whether the email address is registered
