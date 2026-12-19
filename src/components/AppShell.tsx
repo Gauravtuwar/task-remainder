@@ -61,6 +61,19 @@ export function AppShell({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      try {
+        navigator.serviceWorker.controller?.postMessage({ type: "CLEAR_USER_CACHE" });
+        void navigator.serviceWorker
+          .getRegistration()
+          .then((reg) => {
+            reg?.active?.postMessage({ type: "CLEAR_USER_CACHE" });
+          })
+          .catch(() => undefined);
+      } catch {
+        // ignore when service worker is unavailable
+      }
+    }
     setUser(null);
     router.push("/login");
     router.refresh();
@@ -334,7 +347,7 @@ export function AppShell({
           </div>
         )}
 
-        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-10">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
@@ -392,7 +405,7 @@ export function AppShell({
       {/* Mobile Bottom Quick Bar */}
       <nav
         aria-label="Quick mobile navigation"
-        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t py-1.5 lg:hidden"
+        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] lg:hidden"
         style={{
           backgroundColor: "var(--bg-nav)",
           borderColor: "var(--border-subtle)",

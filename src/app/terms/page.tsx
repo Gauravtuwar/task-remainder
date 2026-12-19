@@ -1,6 +1,28 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
+
+export const metadata: Metadata = {
+  title: "Terms & Conditions",
+  description:
+    "Review TASKER terms of service, account responsibility, Web Push notification behavior, and account deletion rights.",
+  alternates: {
+    canonical: "/terms",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    title: "Terms & Conditions | TASKER",
+    description:
+      "Review TASKER terms of service, account responsibility, Web Push notification behavior, and account deletion rights.",
+    url: "/terms",
+    siteName: "TASKER",
+    type: "website",
+  },
+};
 
 export default function TermsPage() {
   return (

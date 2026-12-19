@@ -24,6 +24,7 @@ import type {
   ThemeMode,
 } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
+import { InstallAppButton } from "@/components/InstallAppButton";
 import { SeasonIcon } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { SEASON_THEMES } from "@/lib/seasons";
@@ -485,6 +486,10 @@ export default function SettingsPage() {
             >
               {pushSubscribed ? "Disable Web Push" : "Enable Web Push"}
             </button>
+          </div>
+
+          <div className="mt-4">
+            <InstallAppButton />
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-3">

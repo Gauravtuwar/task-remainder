@@ -8,6 +8,7 @@ import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { SeasonBadge } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { readResponseJson } from "@/lib/http";
+import { sanitizePostLoginRedirect } from "@/lib/seo";
 
 function LoginFormInner() {
   const router = useRouter();
@@ -47,7 +48,7 @@ function LoginFormInner() {
         throw new Error(data?.error || `Sign in failed (${res.status}).`);
       }
       await refreshUser();
-      router.push("/dashboard");
+      router.push(sanitizePostLoginRedirect(params.get("next")));
       router.refresh();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");

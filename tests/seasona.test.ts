@@ -82,6 +82,13 @@ import { checkRateLimit, checkRateLimitPersistent } from "../src/lib/rate-limit"
 import { taskCreateSchema, taskUpdateSchema } from "../src/lib/validation";
 import { processAssistantCommand } from "../src/lib/assistant";
 import { processDueReminders } from "../src/lib/reminders";
+import {
+  AUTH_UTILITY_ROUTES,
+  PRIVATE_APP_ROUTES,
+  sanitizePostLoginRedirect,
+} from "../src/lib/seo";
+import robots from "../src/app/robots";
+import sitemap from "../src/app/sitemap";
 
 const tempDbPath = path.join(os.tmpdir(), `seasona-test-${Date.now()}.db`);
 
@@ -1075,5 +1082,62 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     const blockedMem = checkRateLimit(memKey, 1, 60_000);
     expect(blockedMem.allowed).toBe(false);
     expect(blockedMem.backend).toBe("memory");
+  });
+
+  it("Phase 2 SEO & PWA: enforces noindex without robots.txt conflict, safe login redirects, valid manifest, and no API caching in SW", () => {
+    const robotsCfg = robots();
+    const rules = Array.isArray(robotsCfg.rules) ? robotsCfg.rules[0] : robotsCfg.rules;
+    expect(rules.allow).toBe("/");
+    expect(rules.disallow).toEqual(["/api/"]);
+    for (const priv of PRIVATE_APP_ROUTES) {
+      expect(rules.disallow).not.toContain(priv);
+    }
+    for (const authRoute of AUTH_UTILITY_ROUTES) {
+      expect(rules.disallow).not.toContain(authRoute);
+    }
+
+    const sitemapEntries = sitemap();
+    expect(sitemapEntries.map((e) => new URL(e.url).pathname)).toEqual([
+      "/",
+      "/privacy",
+      "/terms",
+    ]);
+
+    expect(sanitizePostLoginRedirect("/dashboard")).toBe("/dashboard");
+    expect(sanitizePostLoginRedirect("/tasks?filter=today")).toBe("/tasks?filter=today");
+    expect(sanitizePostLoginRedirect("https://evil.com")).toBe("/dashboard");
+    expect(sanitizePostLoginRedirect("//evil.com")).toBe("/dashboard");
+    expect(sanitizePostLoginRedirect("/login")).toBe("/dashboard");
+
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "public", "manifest.json"), "utf8"),
+    ) as {
+      display: string;
+      display_override?: string[];
+      start_url: string;
+      icons: Array<{ src: string; sizes: string; purpose?: string }>;
+      screenshots: Array<{ src: string; form_factor: string }>;
+    };
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.display_override).not.toContain("window-controls-overlay");
+    expect(manifest.start_url.startsWith("/dashboard")).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === "192x192" && i.purpose === "any")).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === "512x512" && i.purpose === "any")).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === "512x512" && i.purpose === "maskable")).toBe(true);
+    expect(manifest.screenshots.some((s) => s.form_factor === "wide")).toBe(true);
+    expect(manifest.screenshots.some((s) => s.form_factor === "narrow")).toBe(true);
+
+    for (const icon of manifest.icons) {
+      expect(fs.existsSync(path.join(process.cwd(), "public", icon.src))).toBe(true);
+    }
+    for (const shot of manifest.screenshots) {
+      expect(fs.existsSync(path.join(process.cwd(), "public", shot.src))).toBe(true);
+    }
+
+    const swSource = fs.readFileSync(path.join(process.cwd(), "public", "sw.js"), "utf8");
+    expect(swSource).toContain('caches.match("/offline")');
+    expect(swSource).toContain("CLEAR_USER_CACHE");
+    expect(swSource).not.toContain('url.pathname.startsWith("/api/tasks")');
+    expect(swSource).not.toContain('url.pathname.startsWith("/api/notifications")');
   });
 });

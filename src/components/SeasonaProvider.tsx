@@ -33,6 +33,11 @@ interface Capabilities {
   persistentDatabase?: boolean;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
 interface SeasonaContextValue {
   user: AuthenticatedSessionUser | null;
   setUser: React.Dispatch<React.SetStateAction<AuthenticatedSessionUser | null>>;
@@ -48,6 +53,9 @@ interface SeasonaContextValue {
   markNotificationReadLocal: (id: string) => Promise<void>;
   markAllReadLocal: () => Promise<void>;
   capabilities: Capabilities;
+  canInstallApp: boolean;
+  isAppInstalled: boolean;
+  promptInstallApp: () => Promise<boolean>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
 }
@@ -82,6 +90,9 @@ export function SeasonaProvider({
     vapidPublicKey: null,
     smtpConfigured: false,
   });
+  const [installPromptEvent, setInstallPromptEvent] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState(false);
 
   const lastUnreadRef = useRef<number>(0);
   const notifInitRef = useRef<boolean>(false);
@@ -118,6 +129,26 @@ export function SeasonaProvider({
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
+    const mq = window.matchMedia("(display-mode: standalone)");
+    const syncStandalone = () => {
+      const nav = window.navigator as Navigator & { standalone?: boolean };
+      setIsAppInstalled(mq.matches || Boolean(nav.standalone));
+    };
+    const initTimer = window.setTimeout(syncStandalone, 0);
+    mq.addEventListener("change", syncStandalone);
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setInstallPromptEvent(null);
+      setIsAppInstalled(true);
+      showToast("TASKER installed! You can launch it directly from your device.");
+    };
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+
     const unlock = () => {
       unlockAudioContext();
       window.removeEventListener("pointerdown", unlock);
@@ -126,10 +157,29 @@ export function SeasonaProvider({
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
     return () => {
+      window.clearTimeout(initTimer);
+      mq.removeEventListener("change", syncStandalone);
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
     };
-  }, []);
+  }, [showToast]);
+
+  const promptInstallApp = useCallback(async (): Promise<boolean> => {
+    if (!installPromptEvent) return false;
+    try {
+      await installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice;
+      if (choice.outcome === "accepted") {
+        setInstallPromptEvent(null);
+        return true;
+      }
+    } catch {
+      // ignore dismissed or aborted prompt
+    }
+    return false;
+  }, [installPromptEvent]);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -285,6 +335,9 @@ export function SeasonaProvider({
       markNotificationReadLocal,
       markAllReadLocal,
       capabilities,
+      canInstallApp: Boolean(installPromptEvent) && !isAppInstalled,
+      isAppInstalled,
+      promptInstallApp,
       toastMessage,
       showToast,
     }),
@@ -301,6 +354,9 @@ export function SeasonaProvider({
       markNotificationReadLocal,
       markAllReadLocal,
       capabilities,
+      installPromptEvent,
+      isAppInstalled,
+      promptInstallApp,
       toastMessage,
       showToast,
     ],

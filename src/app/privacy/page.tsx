@@ -1,6 +1,28 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy",
+  description:
+    "Learn how TASKER protects your tasks, account credentials, calendar integrations, and export or deletion rights.",
+  alternates: {
+    canonical: "/privacy",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    title: "Privacy Policy | TASKER",
+    description:
+      "Learn how TASKER protects your tasks, account credentials, calendar integrations, and export or deletion rights.",
+    url: "/privacy",
+    siteName: "TASKER",
+    type: "website",
+  },
+};
 
 export default function PrivacyPolicyPage() {
   return (

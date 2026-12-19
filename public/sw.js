@@ -1,32 +1,39 @@
-/* TASKER Service Worker: Web Push delivery + offline shell & task cache */
+/* TASKER Service Worker: Web Push delivery + static-only shell & offline fallback.
+ * SECURITY RULE: NEVER cache private API responses (/api/*) or authenticated HTML routes.
+ */
 
-const CACHE_NAME = "seasona-shell-v1";
-const APP_SHELL_URLS = [
-  "/",
-  "/dashboard",
-  "/today",
-  "/tasks",
-  "/calendar",
-  "/routines",
-  "/notes",
-  "/notifications",
-  "/settings",
+const CACHE_NAME = "tasker-static-v1";
+const STATIC_PRECACHE_URLS = [
+  "/offline",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-maskable-192.png",
+  "/icons/icon-maskable-512.png",
 ];
+
+function isPublicStaticAsset(pathname) {
+  return (
+    pathname.startsWith("/_next/static/") ||
+    pathname.startsWith("/icons/") ||
+    pathname.startsWith("/screenshots/") ||
+    pathname === "/manifest.json" ||
+    pathname === "/favicon.ico" ||
+    pathname === "/offline"
+  );
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(
-        APP_SHELL_URLS.map((url) =>
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
+        STATIC_PRECACHE_URLS.map((url) =>
           fetch(url, { credentials: "same-origin" })
             .then((res) => (res.ok ? cache.put(url, res) : undefined))
             .catch(() => undefined),
         ),
-      );
-    }),
+      ),
+    ),
   );
   self.skipWaiting();
 });
@@ -40,52 +47,62 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Preserve CACHE_NAME (which stores only public static assets & /offline) while purging any dynamic/legacy caches on logout
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "CLEAR_USER_CACHE") {
+    event.waitUntil(
+      caches.keys().then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+      ),
+    );
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache auth or mutating endpoints; allow offline read fallback for /api/tasks
-  if (url.pathname.startsWith("/api/tasks") || url.pathname.startsWith("/api/notifications")) {
+  // Strictly bypass service-worker caching for all API & private endpoints
+  if (url.pathname.startsWith("/api/")) {
+    return;
+  }
+
+  // Page navigations: always network-first, never cache authenticated HTML, fall back to /offline
+  if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          return new Response(
-            JSON.stringify({ error: "Offline", tasks: [], notifications: [] }),
-            { status: 503, headers: { "Content-Type": "application/json" } },
-          );
-        }),
+      fetch(request).catch(async () => {
+        const offlinePage = await caches.match("/offline");
+        return (
+          offlinePage ||
+          new Response(
+            "<!doctype html><html lang='en'><body style='font-family:sans-serif;padding:2rem;text-align:center'><h1>Offline</h1><p>Please reconnect to continue using TASKER.</p></body></html>",
+            { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
+          )
+        );
+      }),
     );
     return;
   }
 
-  if (url.pathname.startsWith("/api/")) return;
-
-  // Network-first for pages and assets with cache fallback when offline
-  event.respondWith(
-    fetch(request)
-      .then((res) => {
-        if (res.ok && !url.pathname.startsWith("/api/")) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return res;
-      })
-      .catch(async () => {
-        const cached = await caches.match(request);
-        return cached || caches.match("/dashboard") || caches.match("/");
+  // Static public assets only: stale-while-revalidate
+  if (isPublicStaticAsset(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const networkFetch = fetch(request)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
       }),
-  );
+    );
+  }
 });
 
 self.addEventListener("push", (event) => {
@@ -110,7 +127,7 @@ self.addEventListener("push", (event) => {
       body: payload.body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
-      tag: payload.notificationId || `seasona-${payload.taskId || Date.now()}`,
+      tag: payload.notificationId || `tasker-${payload.taskId || Date.now()}`,
       renotify: true,
       data: { url: payload.url || "/notifications", taskId: payload.taskId },
       actions: [
