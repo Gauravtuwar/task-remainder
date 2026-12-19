@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Pause, Play, VideoOff } from "lucide-react";
 import type { SeasonId } from "@/types/seasona";
 import { SEASON_THEMES } from "@/lib/seasons";
@@ -12,9 +13,18 @@ export function BackgroundVideo({
   season: SeasonId;
   reducedMotion: boolean;
 }) {
+  const pathname = usePathname();
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [prefersReduced, setPrefersReduced] = useState(false);
+
+  const isAuthOrLanding =
+    pathname === "/" ||
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/signup") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password") ||
+    pathname.startsWith("/verify-email");
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -63,7 +73,13 @@ export function BackgroundVideo({
 
       {/* Accessible Pause/Hide control for auto-playing background video (WCAG 2.2.2) */}
       {!reducedMotion && !prefersReduced && (
-        <div className="fixed bottom-16 left-4 z-40 flex items-center gap-1.5 lg:bottom-4">
+        <div
+          className={
+            isAuthOrLanding
+              ? "relative z-20 order-last mx-auto flex items-center justify-center gap-1.5 px-4 pb-6 sm:fixed sm:bottom-4 sm:left-4 sm:z-40 sm:m-0 sm:p-0"
+              : "fixed bottom-16 left-4 z-40 flex items-center gap-1.5 lg:bottom-4"
+          }
+        >
           {!hidden && (
             <button
               type="button"

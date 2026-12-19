@@ -73,52 +73,76 @@ export const recurrenceInputSchema = z.object({
   countLimit: z.number().int().min(1).max(500).nullable().optional(),
 });
 
-export const taskCreateSchema = z.object({
+const activityTypeEnum = z.enum([
+  "assignment",
+  "document",
+  "lecture",
+  "course",
+  "study_research",
+  "coding",
+  "project_presentation",
+  "entertainment",
+]);
+
+const taskBaseShape = {
   title: z.string().trim().min(1, "Task title is required.").max(180),
-  description: z.string().max(2000).optional().default(""),
-  notes: z.string().max(4000).optional().default(""),
+  description: z.string().max(2000),
+  notes: z.string().max(4000),
   scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format."),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
-  timezone: z.string().max(100).optional(),
-  priority: z.enum(["low", "normal", "medium", "high", "urgent"]).default("medium"),
-  categoryName: z.string().trim().min(1).max(50).default("Personal"),
-  reminderOffsetMinutes: z.number().int().min(0).max(10080).nullable().optional(),
-  isBreak: z.boolean().optional().default(false),
-  attachmentName: z.string().max(255).nullable().optional(),
-  attachmentUrl: z.string().max(2000).nullable().optional(),
-  attachmentSize: z.number().int().min(0).nullable().optional(),
-  attachmentType: z.string().max(120).nullable().optional(),
-  difficulty: z.enum(["easy", "medium", "hard"]).optional().default("easy"),
-  verificationMethod: z
-    .enum(["manual", "activity_timer", "attachment", "note"])
-    .optional()
-    .default("manual"),
-  verificationNote: z.string().max(1000).optional().default(""),
-  activityType: z
-    .enum([
-      "assignment",
-      "document",
-      "lecture",
-      "course",
-      "study_research",
-      "coding",
-      "project_presentation",
-      "entertainment",
-    ])
-    .nullable()
-    .optional(),
-  targetDurationMinutes: z.number().int().min(1).max(600).nullable().optional(),
-  recurrence: recurrenceInputSchema.nullable().optional(),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
+  timezone: z.string().max(100),
+  priority: z.enum(["low", "normal", "medium", "high", "urgent"]),
+  categoryName: z.string().trim().min(1).max(50),
+  reminderOffsetMinutes: z.number().int().min(0).max(10080).nullable(),
+  isBreak: z.boolean(),
+  attachmentName: z.string().max(255).nullable(),
+  attachmentUrl: z.string().max(2000).nullable(),
+  attachmentSize: z.number().int().min(0).nullable(),
+  attachmentType: z.string().max(120).nullable(),
+  difficulty: z.enum(["easy", "medium", "hard"]),
+  verificationMethod: z.enum(["manual", "activity_timer", "attachment", "note"]),
+  verificationNote: z.string().max(1000),
+  activityType: activityTypeEnum.nullable(),
+  targetDurationMinutes: z.number().int().min(1).max(600).nullable(),
+  recurrence: recurrenceInputSchema.nullable(),
+};
+
+export const taskCreateSchema = z.object({
+  title: taskBaseShape.title,
+  description: taskBaseShape.description.optional().default(""),
+  notes: taskBaseShape.notes.optional().default(""),
+  scheduledDate: taskBaseShape.scheduledDate,
+  startTime: taskBaseShape.startTime.optional(),
+  endTime: taskBaseShape.endTime.optional(),
+  timezone: taskBaseShape.timezone.optional(),
+  priority: taskBaseShape.priority.default("medium"),
+  categoryName: taskBaseShape.categoryName.default("Personal"),
+  reminderOffsetMinutes: taskBaseShape.reminderOffsetMinutes.optional(),
+  isBreak: taskBaseShape.isBreak.optional().default(false),
+  attachmentName: taskBaseShape.attachmentName.optional(),
+  attachmentUrl: taskBaseShape.attachmentUrl.optional(),
+  attachmentSize: taskBaseShape.attachmentSize.optional(),
+  attachmentType: taskBaseShape.attachmentType.optional(),
+  difficulty: taskBaseShape.difficulty.optional().default("easy"),
+  verificationMethod: taskBaseShape.verificationMethod.optional().default("manual"),
+  verificationNote: taskBaseShape.verificationNote.optional().default(""),
+  activityType: taskBaseShape.activityType.optional(),
+  targetDurationMinutes: taskBaseShape.targetDurationMinutes.optional(),
+  recurrence: taskBaseShape.recurrence.optional(),
 });
 
-export const taskUpdateSchema = taskCreateSchema.partial().extend({
-  status: z.enum(["pending", "completed", "skipped"]).optional(),
-  verificationStatus: z.enum(["unverified", "verified"]).optional(),
-  confirmCompletion: z.boolean().optional(),
-  editScope: z.enum(["this_only", "this_and_future", "entire_series"]).optional(),
-  occurrenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-});
+// Partial update schema MUST NOT apply creation defaults to omitted PATCH fields
+export const taskUpdateSchema = z
+  .object(taskBaseShape)
+  .partial()
+  .extend({
+    status: z.enum(["pending", "completed", "skipped"]).optional(),
+    verificationStatus: z.enum(["unverified", "verified"]).optional(),
+    confirmCompletion: z.boolean().optional(),
+    editScope: z.enum(["this_only", "this_and_future", "entire_series"]).optional(),
+    occurrenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  });
 
 export const reminderActionSchema = z.object({
   action: z.enum([

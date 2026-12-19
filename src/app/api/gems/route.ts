@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { evaluateUserStreak } from "@/lib/db/repository";
 import {
   getUserGems,
@@ -27,6 +28,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
+
+  const limit = await checkRateLimitPersistent(`gems:spend:${auth.user.id}`, 15, 60_000);
+  if (!limit.allowed) {
+    return jsonError(
+      `Too many Gem requests. Please wait ${limit.retryAfterSeconds}s.`,
+      429,
+    );
+  }
 
   let body: { action?: string };
   try {

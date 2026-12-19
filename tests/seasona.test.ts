@@ -60,6 +60,7 @@ import {
   validateAuthToken,
 } from "../src/lib/db/repository";
 import {
+  awardGemsIdempotent,
   computeWeeklyProductivityReport,
   createActivitySession,
   createFriendGroup,
@@ -73,9 +74,12 @@ import {
   listHabitsWithStats,
   purchaseStreakFreezeWithGems,
   queueIncompleteHabitReminders,
+  spendGemsForStreakUnfreeze,
   toggleHabitCompletion,
   updateActivitySession,
 } from "../src/lib/db/gamification-repo";
+import { checkRateLimit, checkRateLimitPersistent } from "../src/lib/rate-limit";
+import { taskCreateSchema, taskUpdateSchema } from "../src/lib/validation";
 import { processAssistantCommand } from "../src/lib/assistant";
 import { processDueReminders } from "../src/lib/reminders";
 
@@ -907,5 +911,169 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
       if (prevPg === undefined) delete process.env.POSTGRES_URL;
       else process.env.POSTGRES_URL = prevPg;
     }
+  });
+
+  it("BUG-01: taskUpdateSchema preserves omitted PATCH fields and creation defaults still apply", async () => {
+    const createParsed = taskCreateSchema.parse({
+      title: "Default Created Task",
+      scheduledDate: "2026-12-19",
+    });
+    expect(createParsed.priority).toBe("medium");
+    expect(createParsed.categoryName).toBe("Personal");
+    expect(createParsed.difficulty).toBe("easy");
+
+    const patchStatusOnly = taskUpdateSchema.parse({ status: "completed" });
+    expect(patchStatusOnly.difficulty).toBeUndefined();
+    expect(patchStatusOnly.priority).toBeUndefined();
+    expect(patchStatusOnly.categoryName).toBeUndefined();
+    expect(patchStatusOnly.description).toBeUndefined();
+    expect(patchStatusOnly.notes).toBeUndefined();
+    expect(patchStatusOnly.verificationMethod).toBeUndefined();
+
+    const user = await createUserAccount({
+      email: "bug01.patch@tasker.test",
+      fullName: "Patch Tester",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    const [hard] = await createTaskWithRecurrence(user.id, {
+      title: "Hard Task",
+      description: "Important specification",
+      notes: "Detailed notes",
+      scheduledDate: "2026-12-19",
+      priority: "urgent",
+      categoryName: "Work",
+      difficulty: "hard",
+      verificationMethod: "note",
+      verificationNote: "Spec verified",
+    });
+    const [med] = await createTaskWithRecurrence(user.id, {
+      title: "Medium Task",
+      scheduledDate: "2026-12-19",
+      priority: "high",
+      categoryName: "Study",
+      difficulty: "medium",
+    });
+    const [easy] = await createTaskWithRecurrence(user.id, {
+      title: "Easy Task",
+      scheduledDate: "2026-12-19",
+      priority: "low",
+      categoryName: "Personal",
+      difficulty: "easy",
+    });
+
+    const updatedHard = await updateTaskById(user.id, hard.id, patchStatusOnly);
+    expect(updatedHard?.difficulty).toBe("hard");
+    expect(updatedHard?.priority).toBe("urgent");
+    expect(updatedHard?.categoryName).toBe("Work");
+    expect(updatedHard?.description).toBe("Important specification");
+    expect(updatedHard?.notes).toBe("Detailed notes");
+
+    await updateTaskById(user.id, med.id, taskUpdateSchema.parse({ status: "completed" }));
+    await updateTaskById(user.id, easy.id, taskUpdateSchema.parse({ status: "completed" }));
+    expect((await getUserGems(user.id)).balance).toBe(6);
+
+    const renamedOnly = await updateTaskById(
+      user.id,
+      hard.id,
+      taskUpdateSchema.parse({ title: "Hard Task Renamed" }),
+    );
+    expect(renamedOnly?.title).toBe("Hard Task Renamed");
+    expect(renamedOnly?.difficulty).toBe("hard");
+    expect(renamedOnly?.priority).toBe("urgent");
+    expect(renamedOnly?.categoryName).toBe("Work");
+  });
+
+  it("BUG-04 & BUG-07: blocks instant activity Gem farming and enforces atomic concurrent Gem transactions", async () => {
+    const user = await createUserAccount({
+      email: "bug04.07@tasker.test",
+      fullName: "Gem Safety Tester",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    let totalActGems = 0;
+    for (let i = 0; i < 6; i += 1) {
+      const s = await createActivitySession(user.id, {
+        activityType: "coding",
+        title: `Instant Confirm ${i}`,
+        targetMinutes: 15,
+        verificationMode: "confirmation",
+      });
+      const res = await updateActivitySession(user.id, s.id, "complete", {
+        confirmCompletion: true,
+      });
+      totalActGems += res.gemsAwarded;
+    }
+    expect(totalActGems).toBe(0);
+    expect((await getUserGems(user.id)).balance).toBe(0);
+
+    const dupResults = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        awardGemsIdempotent(user.id, {
+          delta: 10,
+          txType: "task_reward",
+          sourceId: "concurrent-task-1",
+          dedupeKey: "task_reward:concurrent-task-1",
+          description: "Concurrent credit check",
+        }),
+      ),
+    );
+    expect(dupResults.filter((r) => r.awarded)).toHaveLength(1);
+    expect((await getUserGems(user.id)).balance).toBe(10);
+
+    const raceResults = await Promise.all([
+      purchaseStreakFreezeWithGems(user.id),
+      purchaseStreakFreezeWithGems(user.id),
+      purchaseStreakFreezeWithGems(user.id),
+    ]);
+    expect(raceResults.filter((r) => r.ok)).toHaveLength(1);
+    const finalGems = await getUserGems(user.id);
+    expect(finalGems.balance).toBe(0);
+    expect(finalGems.balance).toBeGreaterThanOrEqual(0);
+  });
+
+  it("BUG-06 & BUG-08: supports atomic Gems unfreeze and persistent shared rate limiting", async () => {
+    const user = await createUserAccount({
+      email: "bug06.08@tasker.test",
+      fullName: "Rate Limit Tester",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    const insufficientUnfreeze = await spendGemsForStreakUnfreeze(user.id, "2026-12-18");
+    expect(insufficientUnfreeze.ok).toBe(false);
+    expect((await getUserGems(user.id)).balance).toBe(0);
+
+    await awardGemsIdempotent(user.id, {
+      delta: 10,
+      txType: "task_reward",
+      sourceId: "unfreeze-seed",
+      dedupeKey: "unfreeze-seed-tx",
+      description: "Seed 10 Gems",
+    });
+    const paidUnfreeze = await spendGemsForStreakUnfreeze(user.id, "2026-12-18");
+    expect(paidUnfreeze.ok).toBe(true);
+    expect((await getUserGems(user.id)).balance).toBe(0);
+
+    const key = `test-rl:${Date.now()}`;
+    const r1 = await checkRateLimitPersistent(key, 2, 60_000);
+    const r2 = await checkRateLimitPersistent(key, 2, 60_000);
+    const r3 = await checkRateLimitPersistent(key, 2, 60_000);
+    expect(r1.backend).toBe("database");
+    expect(r1.allowed).toBe(true);
+    expect(r2.allowed).toBe(true);
+    expect(r3.allowed).toBe(false);
+    expect(r3.retryAfterSeconds).toBeGreaterThan(0);
+
+    const memKey = `mem-rl:${Date.now()}`;
+    expect(checkRateLimit(memKey, 1, 60_000).allowed).toBe(true);
+    const blockedMem = checkRateLimit(memKey, 1, 60_000);
+    expect(blockedMem.allowed).toBe(false);
+    expect(blockedMem.backend).toBe("memory");
   });
 });

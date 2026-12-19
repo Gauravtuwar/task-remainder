@@ -7,13 +7,13 @@ import {
   updateUserPasswordHash,
   validateAuthToken,
 } from "@/lib/db/repository";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, verifySameOriginRequest } from "@/lib/security";
 import { resetPasswordSchema } from "@/lib/validation";
 
 export async function GET(request: Request) {
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`reset:check:${ip}`, 30, 60_000);
+  const limit = await checkRateLimitPersistent(`reset:check:${ip}`, 30, 60_000);
   if (!limit.allowed) {
     return jsonError(`Too many requests. Try again in ${limit.retryAfterSeconds}s.`, 429);
   }
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`reset:submit:${ip}`, 10, 60_000);
+  const limit = await checkRateLimitPersistent(`reset:submit:${ip}`, 10, 60_000);
   if (!limit.allowed) {
     return jsonError(`Too many attempts. Please try again in ${limit.retryAfterSeconds}s.`, 429);
   }

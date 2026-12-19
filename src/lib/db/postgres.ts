@@ -554,6 +554,12 @@ async function initPgSchema(pool: Pool): Promise<void> {
       UNIQUE(user_id, week_key)
     );
 
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      reset_at BIGINT NOT NULL
+    );
+
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'easy';
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS verification_method TEXT NOT NULL DEFAULT 'manual';
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'unverified';
@@ -587,6 +593,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_habits_user ON habits(user_id, is_active);
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
+    CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
   `);
     await client.query("COMMIT");
   } catch (err) {

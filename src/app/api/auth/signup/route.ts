@@ -9,7 +9,7 @@ import {
   buildEmailVerificationEmail,
   sendTransactionalEmail,
 } from "@/lib/email";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import {
   getCanonicalRequestOrigin,
   hashPassword,
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`signup:${ip}`, 15, 60_000);
+  const limit = await checkRateLimitPersistent(`signup:${ip}`, 15, 60_000);
   if (!limit.allowed) {
     return jsonError(
       `Too many signup attempts. Please try again in ${limit.retryAfterSeconds} seconds.`,

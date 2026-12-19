@@ -21,6 +21,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
   const [gemTransactions, setGemTransactions] = useState<GemTransactionRecord[]>([]);
   const [streakFreezeCost, setStreakFreezeCost] = useState(10);
   const [razorpayConfigured, setRazorpayConfigured] = useState(false);
+  const [localUnfreezeAllowed, setLocalUnfreezeAllowed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [celebrationLabel, setCelebrationLabel] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -66,6 +67,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
         gemTransactions?: GemTransactionRecord[];
         streakFreezeCost?: number;
         razorpayConfigured: boolean;
+        localUnfreezeAllowed?: boolean;
       };
       const nextDoneToday = data.streak.completedTodayCount >= 1;
       const gainedTodayGoal =
@@ -92,6 +94,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
       if (data.gemTransactions) setGemTransactions(data.gemTransactions);
       if (data.streakFreezeCost) setStreakFreezeCost(data.streakFreezeCost);
       setRazorpayConfigured(Boolean(data.razorpayConfigured));
+      setLocalUnfreezeAllowed(Boolean(data.localUnfreezeAllowed));
     } catch {
       // ignore offline
     }
@@ -104,13 +107,17 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
     return () => clearTimeout(t);
   }, [loadStreak, refreshKey]);
 
-  const handleUnfreeze = async () => {
+  const handleUnfreeze = async (paymentMethod?: "gems" | "local_dev") => {
     setBusy(true);
     try {
       const res = await fetch("/api/streak/unfreeze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "unfreeze", timezone: tz }),
+        body: JSON.stringify({
+          action: "unfreeze",
+          timezone: tz,
+          ...(paymentMethod ? { paymentMethod } : {}),
+        }),
       });
       const data = (await res.json()) as {
         message?: string;
@@ -392,7 +399,9 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
         <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
           {razorpayConfigured
             ? `Paying the ₹${streak.fineAmountInr} fine will bridge the missed day (${streak.frozenDate}) and unfreeze your streak.`
-            : `No online payment gateway is configured on this local server, so confirming will record a ₹${streak.fineAmountInr} fine in your local streak fine ledger and immediately unfreeze your ${streak.currentStreak}-day streak (no real bank charge occurs).`}
+            : localUnfreezeAllowed
+              ? `Development mode: confirm to record a ₹${streak.fineAmountInr} fine or spend ${streakFreezeCost} Gems to unfreeze your ${streak.currentStreak}-day streak.`
+              : `Unfreeze your ${streak.currentStreak}-day streak (missed ${streak.frozenDate}) by spending ${streakFreezeCost} Gems (current balance: ${gems?.balance ?? 0}G).`}
         </p>
 
         {fines.length > 0 && (
@@ -401,7 +410,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
           </p>
         )}
 
-        <div className="mt-6 flex justify-end gap-2.5">
+        <div className="mt-6 flex flex-wrap justify-end gap-2.5">
           <button
             type="button"
             autoFocus
@@ -414,12 +423,23 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
           {!razorpayConfigured && (
             <button
               type="button"
-              disabled={busy}
-              onClick={handleUnfreeze}
-              className="min-h-[42px] rounded-xl px-4 text-sm font-semibold"
+              disabled={busy || (gems?.balance ?? 0) < streakFreezeCost}
+              onClick={() => handleUnfreeze("gems")}
+              className="min-h-[42px] rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
-              {busy ? "Unfreezing..." : `Record ₹${streak.fineAmountInr} Fine & Unfreeze`}
+              {busy ? "Unfreezing..." : `Unfreeze with ${streakFreezeCost} Gems`}
+            </button>
+          )}
+          {!razorpayConfigured && localUnfreezeAllowed && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleUnfreeze("local_dev")}
+              className="min-h-[42px] rounded-xl border px-4 text-sm font-semibold"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              {busy ? "Unfreezing..." : `Dev Fine ₹${streak.fineAmountInr}`}
             </button>
           )}
         </div>

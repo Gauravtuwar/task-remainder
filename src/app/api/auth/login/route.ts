@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { setSessionCookie } from "@/lib/auth";
 import { jsonError } from "@/lib/api-helpers";
 import { createSessionRecord, findUserByEmail } from "@/lib/db/repository";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { verifyPassword, verifySameOriginRequest } from "@/lib/security";
 import { loginSchema } from "@/lib/validation";
 
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`login:${ip}`, 20, 60_000);
+  const limit = await checkRateLimitPersistent(`login:${ip}`, 20, 60_000);
   if (!limit.allowed) {
     return jsonError(
       `Too many login attempts. Please wait ${limit.retryAfterSeconds} seconds.`,

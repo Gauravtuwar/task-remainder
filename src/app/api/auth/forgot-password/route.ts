@@ -6,7 +6,7 @@ import {
   isSmtpConfigured,
   sendTransactionalEmail,
 } from "@/lib/email";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { getCanonicalRequestOrigin, verifySameOriginRequest } from "@/lib/security";
 import { forgotPasswordSchema } from "@/lib/validation";
 
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const ipLimit = checkRateLimit(`forgot:ip:${ip}`, 8, 60_000);
+  const ipLimit = await checkRateLimitPersistent(`forgot:ip:${ip}`, 8, 60_000);
   if (!ipLimit.allowed) {
     return jsonError(
       `Too many password reset requests. Please try again in ${ipLimit.retryAfterSeconds}s.`,
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   }
 
   const normalizedEmail = parsed.data.email.trim().toLowerCase();
-  const emailLimit = checkRateLimit(`forgot:email:${normalizedEmail}`, 3, 5 * 60_000);
+  const emailLimit = await checkRateLimitPersistent(`forgot:email:${normalizedEmail}`, 3, 5 * 60_000);
   if (!emailLimit.allowed) {
     return jsonError(
       `Please wait ${emailLimit.retryAfterSeconds}s before requesting another reset email.`,

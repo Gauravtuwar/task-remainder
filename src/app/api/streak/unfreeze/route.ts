@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
+import { spendGemsForStreakUnfreeze, STREAK_FREEZE_GEM_COST } from "@/lib/db/gamification-repo";
 import {
   evaluateUserStreak,
   listStreakFines,
@@ -9,12 +11,34 @@ import {
   unfreezeUserStreakWithFine,
 } from "@/lib/db/repository";
 
+function isLocalDevUnfreezeAllowed(): boolean {
+  const isProduction =
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL === "1" ||
+    process.env.VERCEL_ENV === "production";
+  return !isProduction && process.env.TASKER_ALLOW_LOCAL_STREAK_UNFREEZE === "true";
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+}
+
 export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  const limit = await checkRateLimitPersistent(`streak:unfreeze:${auth.user.id}`, 10, 60_000);
+  if (!limit.allowed) {
+    return jsonError(
+      `Too many streak unfreeze requests. Please wait ${limit.retryAfterSeconds}s.`,
+      429,
+    );
+  }
+
   let body: {
     action?: "unfreeze" | "reset";
+    paymentMethod?: "razorpay" | "gems" | "local_dev";
     timezone?: string;
     razorpayOrderId?: string;
     razorpayPaymentId?: string;
@@ -45,6 +69,25 @@ export async function POST(request: Request) {
     return jsonError("Your streak is not frozen right now.", 400);
   }
 
+  if (body.paymentMethod === "gems") {
+    const debit = await spendGemsForStreakUnfreeze(auth.user.id, current.frozenDate);
+    if (!debit.ok) {
+      return jsonError(
+        debit.error || `You need ${STREAK_FREEZE_GEM_COST} Gems to unfreeze your streak.`,
+        400,
+      );
+    }
+    const result = await unfreezeUserStreakWithFine(auth.user.id, tz, {
+      paymentStatus: "recorded_local",
+      paymentReference: `GEMS-${STREAK_FREEZE_GEM_COST}-${Date.now()}`,
+    });
+    return NextResponse.json({
+      message: `Used ${STREAK_FREEZE_GEM_COST} Gems. Your ${result.streak.currentStreak}-day fire streak is unfrozen!`,
+      ...result,
+      fines: await listStreakFines(auth.user.id),
+    });
+  }
+
   const razorpayConfigured = Boolean(
     process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,
   );
@@ -60,7 +103,7 @@ export async function POST(request: Request) {
       .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
       .update(`${body.razorpayOrderId}|${body.razorpayPaymentId}`)
       .digest("hex");
-    if (expectedSig !== body.razorpaySignature) {
+    if (!timingSafeHexEqual(expectedSig, body.razorpaySignature)) {
       return jsonError("Invalid payment signature.", 403);
     }
 
@@ -75,15 +118,20 @@ export async function POST(request: Request) {
     });
   }
 
-  // Standalone local mode: record ₹5 fine in database ledger transparently
-  const result = await unfreezeUserStreakWithFine(auth.user.id, tz, {
-    paymentStatus: "recorded_local",
-    paymentReference: `LOCAL-FINE-${Date.now()}`,
-  });
+  if (isLocalDevUnfreezeAllowed()) {
+    const result = await unfreezeUserStreakWithFine(auth.user.id, tz, {
+      paymentStatus: "recorded_local",
+      paymentReference: `LOCAL-DEV-FINE-${Date.now()}`,
+    });
+    return NextResponse.json({
+      message: `₹${STREAK_FINE_INR} fine recorded in development mode. Your ${result.streak.currentStreak}-day fire streak is unfrozen!`,
+      ...result,
+      fines: await listStreakFines(auth.user.id),
+    });
+  }
 
-  return NextResponse.json({
-    message: `₹${STREAK_FINE_INR} fine recorded in your streak ledger. Your ${result.streak.currentStreak}-day fire streak is unfrozen!`,
-    ...result,
-    fines: await listStreakFines(auth.user.id),
-  });
+  return jsonError(
+    `Online fine payment is not configured. Use ${STREAK_FREEZE_GEM_COST} Gems or reset your streak to continue.`,
+    402,
+  );
 }

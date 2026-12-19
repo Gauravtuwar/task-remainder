@@ -134,7 +134,7 @@ function SignupFormInner() {
   };
 
   return (
-    <div className="relative z-10 flex min-h-screen flex-col justify-center px-4 py-10 sm:px-6">
+    <div className="relative z-10 flex min-h-screen flex-col justify-center px-4 py-8 sm:px-6 sm:py-10">
       <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <SeasonaBrand href="/" />

@@ -12,7 +12,7 @@ import {
   buildEmailVerificationEmail,
   sendTransactionalEmail,
 } from "@/lib/email";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import {
   getCanonicalRequestOrigin,
   verifySameOriginRequest,
@@ -103,7 +103,7 @@ export async function PUT(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const ipLimit = checkRateLimit(`verify-resend:ip:${ip}`, 8, 60_000);
+  const ipLimit = await checkRateLimitPersistent(`verify-resend:ip:${ip}`, 8, 60_000);
   if (!ipLimit.allowed) {
     return jsonError(
       `Too many verification requests. Please try again in ${ipLimit.retryAfterSeconds}s.`,
@@ -134,7 +134,7 @@ export async function PUT(request: Request) {
     }
 
     const rateKeyEmail = targetUser?.email || requestedEmail || sessionUser?.email || ip;
-    const emailLimit = checkRateLimit(`verify-resend:email:${rateKeyEmail}`, 3, 5 * 60_000);
+    const emailLimit = await checkRateLimitPersistent(`verify-resend:email:${rateKeyEmail}`, 3, 5 * 60_000);
     if (!emailLimit.allowed) {
       return jsonError(
         `Please wait ${emailLimit.retryAfterSeconds}s before requesting another verification email.`,

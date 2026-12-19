@@ -12,7 +12,7 @@ import type {
   UserGemsRecord,
   WeeklyProductivityReport,
 } from "@/types/seasona";
-import { dbAll, dbBool, dbGet, dbRun } from "./client";
+import { dbAll, dbBool, dbGet, dbRun, withDbTransaction, type DbExecutor } from "./client";
 import { addDaysToDateString, getTodayDateString } from "../dates";
 import { sendTransactionalEmail } from "../email";
 import { generateOpaqueToken, sanitizeText } from "../security";
@@ -24,6 +24,9 @@ export const GEM_REWARD_MAP: Record<TaskDifficulty, number> = {
 };
 
 export const STREAK_FREEZE_GEM_COST = 10;
+export const MAX_DAILY_STANDALONE_ACTIVITY_GEMS = 3;
+export const STANDALONE_ACTIVITY_REWARD_COOLDOWN_MS = 60_000;
+export const MIN_STANDALONE_ACTIVITY_TRACKED_SECONDS = 60;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -35,17 +38,22 @@ export function getGemsForDifficulty(difficulty: TaskDifficulty | string | undef
   return GEM_REWARD_MAP.easy;
 }
 
+async function ensureUserGemsRowWith(db: DbExecutor, userId: string): Promise<void> {
+  await db.run(
+    `INSERT INTO user_gems (id, user_id, balance, total_earned, total_spent, updated_at)
+     VALUES (?, ?, 0, 0, 0, ?)
+     ON CONFLICT(user_id) DO NOTHING`,
+    crypto.randomUUID(),
+    userId,
+    nowIso(),
+  );
+}
+
 export async function ensureUserGemsRow(userId: string): Promise<void> {
-  const existing = await dbGet("SELECT id FROM user_gems WHERE user_id = ?", userId);
-  if (!existing) {
-    await dbRun(
-      `INSERT INTO user_gems (id, user_id, balance, total_earned, total_spent, updated_at)
-       VALUES (?, ?, 0, 0, 0, ?)`,
-      crypto.randomUUID(),
-      userId,
-      nowIso(),
-    );
-  }
+  await ensureUserGemsRowWith(
+    { get: dbGet, all: dbAll, run: dbRun },
+    userId,
+  );
 }
 
 export async function getUserGems(userId: string): Promise<UserGemsRecord> {
@@ -83,6 +91,113 @@ export async function listGemTransactions(
   }));
 }
 
+async function awardGemsIdempotentInTx(
+  tx: DbExecutor,
+  userId: string,
+  params: {
+    delta: number;
+    txType: GemTransactionRecord["txType"];
+    sourceId: string | null;
+    dedupeKey: string;
+    description: string;
+  },
+): Promise<{ awarded: boolean; balance: number }> {
+  await ensureUserGemsRowWith(tx, userId);
+
+  if (params.delta === 0) {
+    const row = await tx.get<{ balance: number }>(
+      "SELECT balance FROM user_gems WHERE user_id = ?",
+      userId,
+    );
+    return { awarded: false, balance: Number(row?.balance ?? 0) };
+  }
+
+  const ts = nowIso();
+  const dedupeKey = sanitizeText(params.dedupeKey, 200);
+  const description = sanitizeText(params.description, 240);
+
+  if (params.delta > 0) {
+    const insertRes = await tx.run(
+      `INSERT INTO gem_transactions (id, user_id, delta, tx_type, source_id, dedupe_key, description, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(dedupe_key) DO NOTHING`,
+      crypto.randomUUID(),
+      userId,
+      params.delta,
+      params.txType,
+      params.sourceId,
+      dedupeKey,
+      description,
+      ts,
+    );
+
+    if (insertRes.changes !== 1) {
+      const row = await tx.get<{ balance: number }>(
+        "SELECT balance FROM user_gems WHERE user_id = ?",
+        userId,
+      );
+      return { awarded: false, balance: Number(row?.balance ?? 0) };
+    }
+
+    await tx.run(
+      `UPDATE user_gems SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
+       WHERE user_id = ?`,
+      params.delta,
+      params.delta,
+      ts,
+      userId,
+    );
+
+    const row = await tx.get<{ balance: number }>(
+      "SELECT balance FROM user_gems WHERE user_id = ?",
+      userId,
+    );
+    return { awarded: true, balance: Number(row?.balance ?? 0) };
+  }
+
+  const abs = Math.abs(params.delta);
+  const debitRes = await tx.run(
+    `UPDATE user_gems
+     SET balance = balance - ?, total_spent = total_spent + ?, updated_at = ?
+     WHERE user_id = ? AND balance >= ?`,
+    abs,
+    abs,
+    ts,
+    userId,
+    abs,
+  );
+  if (debitRes.changes !== 1) {
+    const row = await tx.get<{ balance: number }>(
+      "SELECT balance FROM user_gems WHERE user_id = ?",
+      userId,
+    );
+    return { awarded: false, balance: Number(row?.balance ?? 0) };
+  }
+
+  const txRes = await tx.run(
+    `INSERT INTO gem_transactions (id, user_id, delta, tx_type, source_id, dedupe_key, description, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(dedupe_key) DO NOTHING`,
+    crypto.randomUUID(),
+    userId,
+    params.delta,
+    params.txType,
+    params.sourceId,
+    dedupeKey,
+    description,
+    ts,
+  );
+  if (txRes.changes !== 1) {
+    throw new Error("Duplicate debit transaction conflict.");
+  }
+
+  const row = await tx.get<{ balance: number }>(
+    "SELECT balance FROM user_gems WHERE user_id = ?",
+    userId,
+  );
+  return { awarded: true, balance: Number(row?.balance ?? 0) };
+}
+
 export async function awardGemsIdempotent(
   userId: string,
   params: {
@@ -93,53 +208,7 @@ export async function awardGemsIdempotent(
     description: string;
   },
 ): Promise<{ awarded: boolean; balance: number }> {
-  await ensureUserGemsRow(userId);
-
-  const dup = await dbGet(
-    "SELECT id FROM gem_transactions WHERE dedupe_key = ?",
-    params.dedupeKey,
-  );
-  if (dup) {
-    return { awarded: false, balance: (await getUserGems(userId)).balance };
-  }
-
-  const ts = nowIso();
-  await dbRun(
-    `INSERT INTO gem_transactions (id, user_id, delta, tx_type, source_id, dedupe_key, description, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    crypto.randomUUID(),
-    userId,
-    params.delta,
-    params.txType,
-    params.sourceId,
-    sanitizeText(params.dedupeKey, 200),
-    sanitizeText(params.description, 240),
-    ts,
-  );
-
-  if (params.delta >= 0) {
-    await dbRun(
-      `UPDATE user_gems SET balance = balance + ?, total_earned = total_earned + ?, updated_at = ?
-       WHERE user_id = ?`,
-      params.delta,
-      params.delta,
-      ts,
-      userId,
-    );
-  } else {
-    const abs = Math.abs(params.delta);
-    await dbRun(
-      `UPDATE user_gems SET balance = CASE WHEN balance >= ? THEN balance - ? ELSE 0 END, total_spent = total_spent + ?, updated_at = ?
-       WHERE user_id = ?`,
-      abs,
-      abs,
-      abs,
-      ts,
-      userId,
-    );
-  }
-
-  return { awarded: true, balance: (await getUserGems(userId)).balance };
+  return withDbTransaction((tx) => awardGemsIdempotentInTx(tx, userId, params));
 }
 
 export function evaluateTaskCompletionVerification(
@@ -247,59 +316,99 @@ export async function purchaseStreakFreezeWithGems(userId: string): Promise<{
   gems: UserGemsRecord;
   streakFreezesOwned: number;
 }> {
-  await ensureUserGemsRow(userId);
-  const currentGems = await getUserGems(userId);
-  if (currentGems.balance < STREAK_FREEZE_GEM_COST) {
-    const streakRow = await dbGet<{ streak_freezes_owned?: number }>(
-      "SELECT streak_freezes_owned FROM user_streaks WHERE user_id = ?",
-      userId,
-    );
-    return {
-      ok: false,
-      error: `You need ${STREAK_FREEZE_GEM_COST} Gems to buy a Streak Freeze (current balance: ${currentGems.balance}).`,
-      gems: currentGems,
-      streakFreezesOwned: Number(streakRow?.streak_freezes_owned ?? 0),
-    };
-  }
+  return withDbTransaction(async (tx) => {
+    await ensureUserGemsRowWith(tx, userId);
 
-  const ts = nowIso();
-  const purchaseId = crypto.randomUUID();
-  await awardGemsIdempotent(userId, {
-    delta: -STREAK_FREEZE_GEM_COST,
-    txType: "streak_freeze_purchase",
-    sourceId: purchaseId,
-    dedupeKey: `streak_freeze_purchase:${purchaseId}`,
-    description: `Purchased 1 Streak Freeze (-${STREAK_FREEZE_GEM_COST} Gems)`,
-  });
+    const purchaseId = crypto.randomUUID();
+    const debit = await awardGemsIdempotentInTx(tx, userId, {
+      delta: -STREAK_FREEZE_GEM_COST,
+      txType: "streak_freeze_purchase",
+      sourceId: purchaseId,
+      dedupeKey: `streak_freeze_purchase:${purchaseId}`,
+      description: `Purchased 1 Streak Freeze (-${STREAK_FREEZE_GEM_COST} Gems)`,
+    });
 
-  const existingStreak = await dbGet("SELECT id FROM user_streaks WHERE user_id = ?", userId);
-  if (!existingStreak) {
-    await dbRun(
+    if (!debit.awarded) {
+      const gemsRow = (await tx.get<Record<string, unknown>>(
+        "SELECT * FROM user_gems WHERE user_id = ?",
+        userId,
+      ))!;
+      const streakRow = await tx.get<{ streak_freezes_owned?: number }>(
+        "SELECT streak_freezes_owned FROM user_streaks WHERE user_id = ?",
+        userId,
+      );
+      const balance = Number(gemsRow.balance ?? 0);
+      return {
+        ok: false,
+        error: `You need ${STREAK_FREEZE_GEM_COST} Gems to buy a Streak Freeze (current balance: ${balance}).`,
+        gems: {
+          userId: String(gemsRow.user_id),
+          balance,
+          totalEarned: Number(gemsRow.total_earned ?? 0),
+          totalSpent: Number(gemsRow.total_spent ?? 0),
+          updatedAt: String(gemsRow.updated_at),
+        },
+        streakFreezesOwned: Number(streakRow?.streak_freezes_owned ?? 0),
+      };
+    }
+
+    const ts = nowIso();
+    await tx.run(
       `INSERT INTO user_streaks (id, user_id, current_streak, longest_streak, is_frozen, recovered_dates_json, protected_dates_json, streak_freezes_owned, total_fines_paid_inr, unfreeze_count, updated_at)
-       VALUES (?, ?, 0, 0, FALSE, '[]', '[]', 1, 0, 0, ?)`,
+       VALUES (?, ?, 0, 0, FALSE, '[]', '[]', 1, 0, 0, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         streak_freezes_owned = user_streaks.streak_freezes_owned + 1,
+         updated_at = excluded.updated_at`,
       crypto.randomUUID(),
       userId,
       ts,
     );
-  } else {
-    await dbRun(
-      `UPDATE user_streaks SET streak_freezes_owned = streak_freezes_owned + 1, updated_at = ?
-       WHERE user_id = ?`,
-      ts,
+
+    const gemsRow = (await tx.get<Record<string, unknown>>(
+      "SELECT * FROM user_gems WHERE user_id = ?",
       userId,
-    );
-  }
+    ))!;
+    const streakRow = (await tx.get<{ streak_freezes_owned: number }>(
+      "SELECT streak_freezes_owned FROM user_streaks WHERE user_id = ?",
+      userId,
+    ))!;
 
-  const row = (await dbGet<{ streak_freezes_owned: number }>(
-    "SELECT streak_freezes_owned FROM user_streaks WHERE user_id = ?",
-    userId,
-  ))!;
+    return {
+      ok: true,
+      gems: {
+        userId: String(gemsRow.user_id),
+        balance: Number(gemsRow.balance ?? 0),
+        totalEarned: Number(gemsRow.total_earned ?? 0),
+        totalSpent: Number(gemsRow.total_spent ?? 0),
+        updatedAt: String(gemsRow.updated_at),
+      },
+      streakFreezesOwned: Number(streakRow.streak_freezes_owned ?? 0),
+    };
+  });
+}
 
-  return {
-    ok: true,
-    gems: await getUserGems(userId),
-    streakFreezesOwned: Number(row.streak_freezes_owned ?? 0),
-  };
+export async function spendGemsForStreakUnfreeze(
+  userId: string,
+  frozenDate: string | null,
+): Promise<{ ok: boolean; balance: number; error?: string }> {
+  return withDbTransaction(async (tx) => {
+    const spendId = crypto.randomUUID();
+    const res = await awardGemsIdempotentInTx(tx, userId, {
+      delta: -STREAK_FREEZE_GEM_COST,
+      txType: "streak_freeze_purchase",
+      sourceId: spendId,
+      dedupeKey: `streak_unfreeze_gems:${userId}:${frozenDate || spendId}:${spendId}`,
+      description: `Unfroze streak${frozenDate ? ` (${frozenDate})` : ""} using ${STREAK_FREEZE_GEM_COST} Gems`,
+    });
+    if (!res.awarded) {
+      return {
+        ok: false,
+        balance: res.balance,
+        error: `You need ${STREAK_FREEZE_GEM_COST} Gems to unfreeze your streak (current balance: ${res.balance}).`,
+      };
+    }
+    return { ok: true, balance: res.balance };
+  });
 }
 
 function mapActivitySession(row: Record<string, unknown>): DigitalActivitySessionRecord {
@@ -516,83 +625,142 @@ export async function updateActivitySession(
     };
   }
 
-  let rewardGems = 0;
-  if (current.taskId) {
-    const taskRow = await dbGet<Record<string, unknown>>(
-      "SELECT * FROM tasks WHERE id = ? AND user_id = ?",
-      current.taskId,
+  return withDbTransaction(async (tx) => {
+    const claimRes = await tx.run(
+      `UPDATE digital_activity_sessions
+       SET status = 'completed', completed_at = COALESCE(completed_at, ?), updated_at = ?
+       WHERE id = ? AND user_id = ? AND status != 'completed'`,
+      ts,
+      ts,
+      sessionId,
       userId,
     );
-    if (taskRow) {
-      const difficulty = (taskRow.difficulty as TaskDifficulty) || "easy";
-      const targetReward = getGemsForDifficulty(difficulty);
-      const awardRes = await awardGemsIdempotent(userId, {
-        delta: targetReward,
-        txType: "task_reward",
-        sourceId: current.taskId,
-        dedupeKey: `task_reward:${current.taskId}`,
-        description: `Verified digital activity for "${String(taskRow.title)}" (+${targetReward} Gem${targetReward === 1 ? "" : "s"})`,
-      });
-      rewardGems = awardRes.awarded ? targetReward : 0;
-      await dbRun(
-        `UPDATE tasks SET
-          status = 'completed',
-          completed_at = COALESCE(completed_at, ?),
-          verification_status = 'verified',
-          verification_note = ?,
-          verified_at = COALESCE(verified_at, ?),
-          reward_claimed = TRUE,
-          updated_at = ?
-         WHERE id = ? AND user_id = ?`,
-        ts,
-        timerMet
-          ? `Verified via ${Math.floor(current.elapsedSeconds / 60)}m activity timer`
-          : "Confirmed digital activity completion",
-        ts,
-        ts,
+
+    if (claimRes.changes !== 1) {
+      const latest = await tx.get<Record<string, unknown>>(
+        "SELECT * FROM digital_activity_sessions WHERE id = ? AND user_id = ?",
+        sessionId,
+        userId,
+      );
+      return {
+        session: latest ? mapActivitySession(latest) : current,
+        gemsAwarded: 0,
+      };
+    }
+
+    let rewardGems = 0;
+    if (current.taskId) {
+      const taskRow = await tx.get<Record<string, unknown>>(
+        "SELECT * FROM tasks WHERE id = ? AND user_id = ?",
         current.taskId,
         userId,
       );
+      if (taskRow) {
+        const difficulty = (taskRow.difficulty as TaskDifficulty) || "easy";
+        const targetReward = getGemsForDifficulty(difficulty);
+        const awardRes = await awardGemsIdempotentInTx(tx, userId, {
+          delta: targetReward,
+          txType: "task_reward",
+          sourceId: current.taskId,
+          dedupeKey: `task_reward:${current.taskId}`,
+          description: `Verified digital activity for "${String(taskRow.title)}" (+${targetReward} Gem${targetReward === 1 ? "" : "s"})`,
+        });
+        rewardGems = awardRes.awarded ? targetReward : 0;
+        await tx.run(
+          `UPDATE tasks SET
+            status = 'completed',
+            completed_at = COALESCE(completed_at, ?),
+            verification_status = 'verified',
+            verification_note = ?,
+            verified_at = COALESCE(verified_at, ?),
+            reward_claimed = TRUE,
+            updated_at = ?
+           WHERE id = ? AND user_id = ?`,
+          ts,
+          timerMet
+            ? `Verified via ${Math.floor(current.elapsedSeconds / 60)}m activity timer`
+            : "Confirmed digital activity completion",
+          ts,
+          ts,
+          current.taskId,
+          userId,
+        );
+      }
+    } else {
+      // Standalone activity anti-farm guards: daily cap, cooldown, and minimum focused duration
+      const todayUtc = ts.slice(0, 10);
+      const dayStats = await tx.get<{ total_gems: number; tx_count: number }>(
+        `SELECT COALESCE(SUM(delta), 0) as total_gems, COUNT(*) as tx_count
+         FROM gem_transactions
+         WHERE user_id = ? AND tx_type = 'activity_reward' AND substr(CAST(created_at AS TEXT), 1, 10) = ?`,
+        userId,
+        todayUtc,
+      );
+      const earnedToday = Number(dayStats?.total_gems ?? 0);
+      const countToday = Number(dayStats?.tx_count ?? 0);
+
+      const lastRewardRow = await tx.get<{ created_at: string }>(
+        `SELECT created_at FROM gem_transactions
+         WHERE user_id = ? AND tx_type = 'activity_reward'
+         ORDER BY created_at DESC LIMIT 1`,
+        userId,
+      );
+      const withinCooldown =
+        lastRewardRow &&
+        nowMs - Date.parse(String(lastRewardRow.created_at)) < STANDALONE_ACTIVITY_REWARD_COOLDOWN_MS;
+
+      const remainingDailyCap = Math.max(0, MAX_DAILY_STANDALONE_ACTIVITY_GEMS - earnedToday);
+
+      // Require >= 60s tracked for repeated or multi-Gem standalone rewards; allow at most 1 short (<60s) or 0s confirmation per day with cooldown
+      const meetsTrackingRule =
+        current.elapsedSeconds >= MIN_STANDALONE_ACTIVITY_TRACKED_SECONDS ||
+        (countToday === 0 && current.elapsedSeconds > 0);
+
+      if (remainingDailyCap > 0 && !withinCooldown && meetsTrackingRule) {
+        const durationReward =
+          current.elapsedSeconds >= 45 * 60
+            ? 3
+            : current.elapsedSeconds >= 20 * 60
+              ? 2
+              : 1;
+        const rawGems =
+          current.elapsedSeconds < MIN_STANDALONE_ACTIVITY_TRACKED_SECONDS
+            ? 1
+            : durationReward;
+        const finalGems = Math.min(rawGems, remainingDailyCap);
+
+        const awardRes = await awardGemsIdempotentInTx(tx, userId, {
+          delta: finalGems,
+          txType: "activity_reward",
+          sourceId: sessionId,
+          dedupeKey: `activity_reward:${sessionId}`,
+          description: `Completed digital activity: ${current.title} (+${finalGems} Gem${finalGems === 1 ? "" : "s"})`,
+        });
+        rewardGems = awardRes.awarded ? finalGems : 0;
+      }
     }
-  } else {
-    const durationReward =
-      current.elapsedSeconds >= 45 * 60
-        ? 3
-        : current.elapsedSeconds >= 20 * 60 || current.targetMinutes >= 20
-          ? 2
-          : 1;
-    // If manual confirmation with <60s tracked, cap at 1 Gem to avoid passive open-app farming
-    const finalGems = current.elapsedSeconds < 60 ? 1 : durationReward;
-    const awardRes = await awardGemsIdempotent(userId, {
-      delta: finalGems,
-      txType: "activity_reward",
-      sourceId: sessionId,
-      dedupeKey: `activity_reward:${sessionId}`,
-      description: `Completed digital activity: ${current.title} (+${finalGems} Gem${finalGems === 1 ? "" : "s"})`,
-    });
-    rewardGems = awardRes.awarded ? finalGems : 0;
-  }
 
-  await dbRun(
-    `UPDATE digital_activity_sessions
-     SET status = 'completed', completed_at = ?, gems_awarded = ?, updated_at = ?
-     WHERE id = ? AND user_id = ?`,
-    ts,
-    rewardGems,
-    ts,
-    sessionId,
-    userId,
-  );
+    await tx.run(
+      `UPDATE digital_activity_sessions
+       SET gems_awarded = ?, updated_at = ?
+       WHERE id = ? AND user_id = ?`,
+      rewardGems,
+      ts,
+      sessionId,
+      userId,
+    );
 
-  return {
-    session: mapActivitySession(
-      (await dbGet<Record<string, unknown>>(
-        "SELECT * FROM digital_activity_sessions WHERE id = ?",
-        sessionId,
-      ))!,
-    ),
-    gemsAwarded: rewardGems,
-  };
+    return {
+      session: mapActivitySession(
+        (await tx.get<Record<string, unknown>>(
+          "SELECT * FROM digital_activity_sessions WHERE id = ? AND user_id = ?",
+          sessionId,
+          userId,
+        ))!,
+      ),
+      gemsAwarded: rewardGems,
+    };
+  });
 }
 
 // ==========================================

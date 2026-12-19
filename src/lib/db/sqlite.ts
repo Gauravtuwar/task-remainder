@@ -441,12 +441,19 @@ function initSchema(db: DatabaseSync): void {
       UNIQUE(user_id, week_key)
     );
 
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      reset_at BIGINT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_gem_tx_user ON gem_transactions(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_activity_user ON digital_activity_sessions(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_members_user ON friend_group_members(user_id, group_id);
     CREATE INDEX IF NOT EXISTS idx_habits_user ON habits(user_id, is_active);
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
+    CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
   `);
 
   ensureColumn(db, "tasks", "difficulty", "TEXT NOT NULL DEFAULT 'easy'");

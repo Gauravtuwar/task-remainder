@@ -1,12 +1,22 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
 import { findUserById, updateUserPasswordHash } from "@/lib/db/repository";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, verifyPassword } from "@/lib/security";
 import { changePasswordSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
+
+  const ip = getClientIp(request);
+  const limit = await checkRateLimitPersistent(`change-pw:${auth.user.id}:${ip}`, 10, 60_000);
+  if (!limit.allowed) {
+    return jsonError(
+      `Too many password change attempts. Please try again in ${limit.retryAfterSeconds}s.`,
+      429,
+    );
+  }
 
   let body: unknown;
   try {
