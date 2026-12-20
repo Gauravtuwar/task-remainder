@@ -273,6 +273,7 @@ function initSchema(db: DatabaseSync): void {
       token_hash TEXT NOT NULL UNIQUE,
       remember_me INTEGER NOT NULL DEFAULT 0,
       expires_at TEXT NOT NULL,
+      last_activity_at TEXT,
       user_agent TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
@@ -335,6 +336,8 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_notes_user_date ON daily_notes(user_id, note_date);
     CREATE INDEX IF NOT EXISTS idx_routines_user_period ON daily_routines(user_id, period);
     CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
     CREATE TABLE IF NOT EXISTS oauth_states (
       state_hash TEXT PRIMARY KEY,
@@ -476,4 +479,5 @@ function initSchema(db: DatabaseSync): void {
 
   ensureColumn(db, "user_preferences", "weekly_report_enabled", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "user_preferences", "weekly_report_day", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "sessions", "last_activity_at", "TEXT");
 }

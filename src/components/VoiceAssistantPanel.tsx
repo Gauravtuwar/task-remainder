@@ -169,7 +169,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
         <div
           role="dialog"
           aria-label="TASKER AI Voice Assistant"
-          className="absolute right-0 z-50 mt-2 w-[min(92vw,390px)] rounded-2xl border p-4 shadow-2xl"
+          className="fixed inset-x-3 top-16 z-50 rounded-2xl border p-4 shadow-2xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-[390px]"
           style={{
             backgroundColor: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
@@ -285,7 +285,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask or add a task..."
-              className="min-h-[40px] flex-1 rounded-xl border px-3 text-xs"
+              className="min-h-[40px] min-w-0 flex-1 rounded-xl border px-3 text-xs"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
             <button

@@ -1,17 +1,28 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Laptop, LayoutTemplate, Plus, Search, Target } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
-import { DigitalActivityPanel } from "@/components/DigitalActivityPanel";
-import { FocusModeModal } from "@/components/FocusModeModal";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { TaskCard } from "@/components/TaskCard";
-import { TaskFormModal } from "@/components/TaskFormModal";
 import { getTodayDateString } from "@/lib/dates";
 import { TASK_TEMPLATES, type TaskTemplate } from "@/lib/templates";
+
+const DigitalActivityPanel = dynamic(
+  () => import("@/components/DigitalActivityPanel").then((m) => m.DigitalActivityPanel),
+  { ssr: false },
+);
+const FocusModeModal = dynamic(
+  () => import("@/components/FocusModeModal").then((m) => m.FocusModeModal),
+  { ssr: false },
+);
+const TaskFormModal = dynamic(
+  () => import("@/components/TaskFormModal").then((m) => m.TaskFormModal),
+  { ssr: false },
+);
 
 const FILTERS = [
   { id: "all", label: "All Tasks" },

@@ -15,6 +15,7 @@ export function SocialLeaderboardSection() {
   const [newGroupName, setNewGroupName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   const loadGroups = useCallback(async () => {
     try {
@@ -85,40 +86,50 @@ export function SocialLeaderboardSection() {
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newGroupName.trim()) return;
-    const res = await fetch("/api/social/groups", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newGroupName.trim() }),
-    });
-    const d = (await res.json()) as { group?: FriendGroupRecord; message?: string; error?: string };
-    if (!res.ok) {
-      showToast(d.error || "Could not create group.");
-      return;
+    if (submitting || !newGroupName.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/social/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newGroupName.trim() }),
+      });
+      const d = (await res.json()) as { group?: FriendGroupRecord; message?: string; error?: string };
+      if (!res.ok) {
+        showToast(d.error || "Could not create group.");
+        return;
+      }
+      setNewGroupName("");
+      showToast(d.message || "Group created.");
+      if (d.group) setSelectedGroupId(d.group.id);
+      await loadGroups();
+    } finally {
+      setSubmitting(false);
     }
-    setNewGroupName("");
-    showToast(d.message || "Group created.");
-    if (d.group) setSelectedGroupId(d.group.id);
-    await loadGroups();
   };
 
   const handleJoinGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!joinCode.trim()) return;
-    const res = await fetch("/api/social/groups", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "join", code: joinCode.trim() }),
-    });
-    const d = (await res.json()) as { group?: FriendGroupRecord; message?: string; error?: string };
-    if (!res.ok) {
-      showToast(d.error || "Invalid invite code.");
-      return;
+    if (submitting || !joinCode.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/social/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "join", code: joinCode.trim() }),
+      });
+      const d = (await res.json()) as { group?: FriendGroupRecord; message?: string; error?: string };
+      if (!res.ok) {
+        showToast(d.error || "Invalid invite code.");
+        return;
+      }
+      setJoinCode("");
+      showToast(d.message || "Joined group.");
+      if (d.group) setSelectedGroupId(d.group.id);
+      await loadGroups();
+    } finally {
+      setSubmitting(false);
     }
-    setJoinCode("");
-    showToast(d.message || "Joined group.");
-    if (d.group) setSelectedGroupId(d.group.id);
-    await loadGroups();
   };
 
   const selectedGroup = groups.find((g) => g.id === selectedGroupId) || null;
@@ -198,7 +209,8 @@ export function SocialLeaderboardSection() {
             />
             <button
               type="submit"
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl px-3.5 text-xs font-semibold"
+              disabled={submitting || !newGroupName.trim()}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-50"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -227,7 +239,8 @@ export function SocialLeaderboardSection() {
             />
             <button
               type="submit"
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl border px-3.5 text-xs font-semibold"
+              disabled={submitting || !joinCode.trim()}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl border px-3.5 text-xs font-semibold disabled:opacity-50"
               style={{ borderColor: "var(--border-strong)" }}
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />

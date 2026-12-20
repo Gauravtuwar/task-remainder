@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useRouter } from "next/navigation";
 import type {
   AuthenticatedSessionUser,
   NotificationRecord,
@@ -17,13 +18,15 @@ import type {
   ThemeMode,
   UserPreferencesRecord,
 } from "@/types/seasona";
+import type { PublicCapabilities } from "@/lib/capabilities";
 import { detectSeasonForDate } from "@/lib/seasons";
 import { readResponseJson } from "@/lib/http";
+import { matchesRoutePrefix, PRIVATE_APP_ROUTES } from "@/lib/seo";
 import { playNotificationSound, unlockAudioContext } from "@/lib/sound";
 import { BackgroundVideo } from "./BackgroundVideo";
 import { SeasonalBackdrop } from "./SeasonalBackdrop";
 
-interface Capabilities {
+type Capabilities = Partial<PublicCapabilities> & {
   googleOAuthConfigured: boolean;
   supabaseConfigured: boolean;
   webPushConfigured: boolean;
@@ -31,7 +34,7 @@ interface Capabilities {
   smtpConfigured: boolean;
   databaseMode?: "postgresql" | "sqlite" | "ephemeral_sqlite";
   persistentDatabase?: boolean;
-}
+};
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -71,29 +74,40 @@ export function useSeasona() {
 export function SeasonaProvider({
   initialUser,
   initialSeason,
+  initialCapabilities,
+  initialSessionExpired = false,
   children,
 }: {
   initialUser: AuthenticatedSessionUser | null;
   initialSeason: SeasonId;
+  initialCapabilities?: Capabilities;
+  initialSessionExpired?: boolean;
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [user, setUser] = useState<AuthenticatedSessionUser | null>(initialUser);
   const [previewSeason, setPreviewSeason] = useState<SeasonId | null>(null);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [bellRinging, setBellRinging] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [capabilities, setCapabilities] = useState<Capabilities>({
-    googleOAuthConfigured: false,
-    supabaseConfigured: false,
-    webPushConfigured: false,
-    vapidPublicKey: null,
-    smtpConfigured: false,
-  });
+  const [capabilities, setCapabilities] = useState<Capabilities>(
+    initialCapabilities || {
+      googleOAuthConfigured: false,
+      supabaseConfigured: false,
+      webPushConfigured: false,
+      vapidPublicKey: null,
+      smtpConfigured: false,
+    },
+  );
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
 
+  const userRef = useRef<AuthenticatedSessionUser | null>(initialUser);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
   const lastUnreadRef = useRef<number>(0);
   const notifInitRef = useRef<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -181,48 +195,57 @@ export function SeasonaProvider({
     return false;
   }, [installPromptEvent]);
 
+  const redirectToExpiredLogin = useCallback(() => {
+    setUser(null);
+    if (typeof window === "undefined") return;
+    const path = `${window.location.pathname}${window.location.search}`;
+    if (matchesRoutePrefix(window.location.pathname, PRIVATE_APP_ROUTES)) {
+      router.replace(
+        `/login?reason=session_expired&next=${encodeURIComponent(path)}`,
+      );
+    }
+  }, [router]);
+
   const refreshUser = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (!res.ok) return;
       const data = await readResponseJson<{
         user: AuthenticatedSessionUser | null;
+        sessionExpired?: boolean;
         capabilities?: Capabilities;
       }>(res);
       if (!data) return;
       setUser(data.user);
       if (data.capabilities) setCapabilities(data.capabilities);
+      if (data.sessionExpired && !data.user) {
+        redirectToExpiredLogin();
+      }
     } catch {
       // ignore offline
     }
-  }, []);
+  }, [redirectToExpiredLogin]);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) =>
-        res.ok
-          ? readResponseJson<{
-              user: AuthenticatedSessionUser | null;
-              capabilities?: Capabilities;
-            }>(res)
-          : null,
-      )
-      .then((data) => {
-        if (!active || !data) return;
-        setUser(data.user);
-        if (data.capabilities) setCapabilities(data.capabilities);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!initialSessionExpired) return;
+    const t = setTimeout(() => {
+      void refreshUser();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [initialSessionExpired, refreshUser]);
 
   const refreshNotifications = useCallback(async () => {
-    if (!user) return;
+    const activeUser = userRef.current;
+    if (!activeUser) return;
     try {
       const res = await fetch("/api/notifications", { cache: "no-store" });
+      if (res.status === 401) {
+        const d = await readResponseJson<{ sessionExpired?: boolean }>(res);
+        if (d?.sessionExpired) {
+          redirectToExpiredLogin();
+        }
+        return;
+      }
       if (!res.ok) return;
       const data = (await res.json()) as {
         notifications: NotificationRecord[];
@@ -239,17 +262,17 @@ export function SeasonaProvider({
       if (hasNewArrival) {
         setBellRinging(true);
         setTimeout(() => setBellRinging(false), 2800);
-        if (user.preferences.soundEnabled) {
+        if (activeUser.preferences.soundEnabled) {
           playNotificationSound(
-            user.preferences.soundChoice,
-            user.preferences.soundVolume,
+            activeUser.preferences.soundChoice,
+            activeUser.preferences.soundVolume,
           );
         }
         if (data.notifications?.[0]) {
           showToast(`🔔 ${data.notifications[0].title}`);
         }
         if (
-          user.preferences.desktopNotifications &&
+          activeUser.preferences.desktopNotifications &&
           typeof Notification !== "undefined" &&
           Notification.permission === "granted" &&
           data.notifications?.[0]
@@ -270,21 +293,31 @@ export function SeasonaProvider({
     } catch {
       // offline
     }
-  }, [user, showToast]);
+  }, [showToast, redirectToExpiredLogin]);
 
+  const userId = user?.id ?? null;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     const initialTimer = setTimeout(() => {
       void refreshNotifications();
-    }, 0);
+    }, 600);
     const timer = setInterval(() => {
-      void refreshNotifications();
-    }, 20_000);
+      if (typeof document === "undefined" || !document.hidden) {
+        void refreshNotifications();
+      }
+    }, 60_000);
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        void refreshNotifications();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       clearTimeout(initialTimer);
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [user, refreshNotifications]);
+  }, [userId, refreshNotifications]);
 
   const updatePreferencesState = useCallback(
     async (patch: Partial<UserPreferencesRecord>) => {
@@ -377,7 +410,7 @@ export function SeasonaProvider({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-sm font-medium shadow-lg"
+          className="fixed inset-x-4 bottom-20 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg sm:inset-x-auto sm:bottom-5 sm:right-5 sm:max-w-sm"
           style={{
             backgroundColor: "var(--bg-surface)",
             borderColor: "var(--border-strong)",

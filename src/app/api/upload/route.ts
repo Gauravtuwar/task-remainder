@@ -7,6 +7,7 @@ import {
   getContentTypeForExtension,
   MAX_ATTACHMENT_BYTES,
   saveUserAttachment,
+  StorageConfigError,
 } from "@/lib/storage";
 
 export async function POST(request: Request) {
@@ -41,8 +42,9 @@ export async function POST(request: Request) {
       contentType,
     });
   } catch (err) {
+    const status = err instanceof StorageConfigError ? 503 : 502;
     const msg = err instanceof Error ? err.message : "Upload failed.";
-    return jsonError(msg, 502);
+    return jsonError(msg, status);
   }
 
   return NextResponse.json({

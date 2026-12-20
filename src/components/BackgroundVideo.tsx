@@ -17,6 +17,7 @@ export function BackgroundVideo({
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [prefersReduced, setPrefersReduced] = useState(false);
+  const [embedReady, setEmbedReady] = useState(false);
 
   const isAuthOrLanding =
     pathname === "/" ||
@@ -31,7 +32,26 @@ export function BackgroundVideo({
     const sync = () => setPrefersReduced(mq.matches);
     sync();
     mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
+
+    let idleId: number | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      idleId = win.requestIdleCallback(() => setEmbedReady(true), { timeout: 1400 });
+    } else {
+      fallbackTimer = setTimeout(() => setEmbedReady(true), 900);
+    }
+
+    return () => {
+      mq.removeEventListener("change", sync);
+      if (idleId !== null && typeof win.cancelIdleCallback === "function") {
+        win.cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+    };
   }, []);
 
   const videoId = SEASON_THEMES[season].youtubeVideoId;
@@ -42,7 +62,7 @@ export function BackgroundVideo({
 
   return (
     <>
-      {!disabled && !paused && (
+      {!disabled && !paused && embedReady && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
@@ -51,6 +71,7 @@ export function BackgroundVideo({
             key={videoId}
             title={`Ambient ${SEASON_THEMES[season].name} background video`}
             src={embedSrc}
+            loading="lazy"
             allow="autoplay; encrypted-media; picture-in-picture"
             referrerPolicy="strict-origin-when-cross-origin"
             tabIndex={-1}
@@ -76,8 +97,8 @@ export function BackgroundVideo({
         <div
           className={
             isAuthOrLanding
-              ? "relative z-20 order-last mx-auto flex items-center justify-center gap-1.5 px-4 pb-6 sm:fixed sm:bottom-4 sm:left-4 sm:z-40 sm:m-0 sm:p-0"
-              : "fixed bottom-16 left-4 z-40 flex items-center gap-1.5 lg:bottom-4"
+              ? "relative z-20 order-last mx-auto flex flex-wrap items-center justify-center gap-1.5 px-4 pb-6 sm:fixed sm:bottom-4 sm:left-4 sm:z-40 sm:m-0 sm:p-0"
+              : "relative z-10 order-last mx-auto flex flex-wrap items-center justify-center gap-1.5 px-4 pb-24 lg:fixed lg:bottom-4 lg:left-4 lg:z-40 lg:m-0 lg:p-0"
           }
         >
           {!hidden && (

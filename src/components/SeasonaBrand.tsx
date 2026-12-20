@@ -1,35 +1,34 @@
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 
-export function SeasonaBrand({ href = "/" }: { href?: string }) {
+export function SeasonaBrand({
+  href = "/",
+  compactOnMobile = false,
+}: {
+  href?: string;
+  compactOnMobile?: boolean;
+}) {
   return (
-    <Link href={href} className="inline-flex min-w-0 max-w-full items-center gap-2.5 group">
-      <svg
-        width="34"
-        height="34"
-        viewBox="0 0 36 36"
-        fill="none"
+    <Link href={href} className="inline-flex min-w-0 max-w-full items-center gap-2 sm:gap-2.5 group">
+      <Image
+        src="/logo.png"
+        alt=""
+        width={34}
+        height={34}
+        priority
+        unoptimized
         aria-hidden="true"
-        className="shrink-0 transition-transform group-hover:scale-105"
-      >
-        <rect width="36" height="36" rx="10" fill="var(--accent)" />
-        <path
-          d="M18 7C21 11.5 24 14 24 18C24 21.3 21.3 24 18 24C14.7 24 12 21.3 12 18C12 14 15 11.5 18 7Z"
-          fill="#FFF4E0"
-          fillOpacity="0.95"
-        />
-        <path
-          d="M7 18C11.5 15 14 12 18 12C21.3 12 24 14.7 24 18C24 21.3 21.3 24 18 24C14 24 11.5 21 7 18Z"
-          fill="#CFECE7"
-          fillOpacity="0.72"
-        />
-        <circle cx="18" cy="18" r="3" fill="var(--accent)" />
-      </svg>
+        className="h-[30px] w-[30px] shrink-0 object-contain transition-transform group-hover:scale-105 sm:h-[34px] sm:w-[34px]"
+      />
       <div className="min-w-0 leading-tight">
-        <span className="block truncate text-base font-extrabold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
+        <span className="block truncate text-[15px] font-extrabold tracking-tight sm:text-base" style={{ fontFamily: "var(--font-display)" }}>
           TASKER
         </span>
-        <span className="block truncate text-[10px] font-medium tracking-wide" style={{ color: "var(--text-muted)" }}>
+        <span
+          className={`${compactOnMobile ? "hidden sm:block" : "block"} truncate text-[10px] font-medium tracking-wide`}
+          style={{ color: "var(--text-muted)" }}
+        >
           Plan with purpose. Stay in sync.
         </span>
       </div>

@@ -20,7 +20,14 @@ function LoginFormInner() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(params.get("error"));
+  const [error, setError] = useState<string | null>(() => {
+    const paramError = params.get("error");
+    if (paramError) return paramError;
+    if (params.get("reason") === "session_expired") {
+      return "Your session expired due to inactivity or the 15-day maximum session limit. Please log in again.";
+    }
+    return null;
+  });
   const [needsVerification, setNeedsVerification] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendSuccess, setResendSuccess] = useState<string | null>(null);
@@ -199,7 +206,7 @@ function LoginFormInner() {
                   className="h-4 w-4 rounded"
                   style={{ accentColor: "var(--accent)" }}
                 />
-                Remember me for 30 days
+                Remember me (up to 15 days)
               </label>
             </div>
 

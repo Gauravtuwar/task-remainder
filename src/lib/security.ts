@@ -1,10 +1,56 @@
 import crypto from "node:crypto";
 
 const DEFAULT_DEV_SECRET = "seasona-local-dev-secret-change-in-production-32bytes";
+export const MIN_SESSION_SECRET_LENGTH = 32;
+
+export class SessionSecretConfigError extends Error {
+  constructor(message = "SESSION_SECRET must be configured with at least 32 random characters in production.") {
+    super(message);
+    this.name = "SessionSecretConfigError";
+  }
+}
+
+function cleanSecretValue(raw: string | undefined): string {
+  if (!raw) return "";
+  let cleaned = raw.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
+function isWeakOrPlaceholderSecret(secret: string): boolean {
+  if (!secret || secret === DEFAULT_DEV_SECRET) return true;
+  return /^(replace-with|your[-_]|paste[-_]|____|changeme|default[-_]?secret|secret[-_]?key)/i.test(
+    secret,
+  );
+}
+
+export function isSessionSecretConfigured(): boolean {
+  const secret = cleanSecretValue(process.env.SESSION_SECRET);
+  return secret.length >= MIN_SESSION_SECRET_LENGTH && !isWeakOrPlaceholderSecret(secret);
+}
 
 function getSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
+  const secret = cleanSecretValue(process.env.SESSION_SECRET);
+  if (secret.length >= MIN_SESSION_SECRET_LENGTH && !isWeakOrPlaceholderSecret(secret)) {
+    return secret;
+  }
+
+  const requiresStrictSecret =
+    process.env.VERCEL === "1" ||
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && process.env.TASKER_ALLOW_DEV_SECRET !== "true");
+
+  if (requiresStrictSecret) {
+    throw new SessionSecretConfigError();
+  }
+
+  return secret.length >= 16 && !isWeakOrPlaceholderSecret(secret)
+    ? secret
     : DEFAULT_DEV_SECRET;
 }
 

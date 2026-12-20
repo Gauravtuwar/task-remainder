@@ -163,6 +163,8 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   line-height: 1.55;
+  overflow-x: clip;
+  overflow-wrap: break-word;
   transition: background-color 420ms ease, color 280ms ease;
 }
 

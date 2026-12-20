@@ -31,7 +31,7 @@ import {
   evaluateTaskCompletionVerification,
   getGemsForDifficulty,
 } from "./gamification-repo";
-import { dbAll, dbBool, dbGet, dbRun } from "./client";
+import { dbAll, dbBool, dbGet, dbRun, isPostgresMode, withDbTransaction } from "./client";
 import { generateOccurrenceDates, type RecurrenceSpec } from "../recurrence";
 import {
   addDaysToDateString,
@@ -46,6 +46,7 @@ import {
   hashToken,
   sanitizeText,
 } from "../security";
+import { deleteAllUserAttachments } from "../storage";
 
 const DEFAULT_CATEGORIES = [
   { name: "Personal", slug: "personal", color: "#3B82F6", icon: "user" },
@@ -440,74 +441,380 @@ export async function findOrCreateGoogleUser(params: {
   return created;
 }
 
+export const MAX_ACTIVE_DEVICES_PER_USER = 4;
+export const MAX_ACTIVE_DEVICES_MESSAGE =
+  "You have reached the maximum limit of 4 active devices. Please log out from another device before continuing.";
+export const SESSION_ABSOLUTE_MAX_MS = 15 * 86_400_000;
+export const SESSION_INACTIVITY_MAX_MS = 7 * 86_400_000;
+
+export class MaxActiveDevicesError extends Error {
+  readonly statusCode = 403;
+  readonly activeDevices: number;
+
+  constructor(activeDevices = MAX_ACTIVE_DEVICES_PER_USER) {
+    super(MAX_ACTIVE_DEVICES_MESSAGE);
+    this.name = "MaxActiveDevicesError";
+    this.activeDevices = activeDevices;
+  }
+}
+
+export interface ActiveDeviceSessionSummary {
+  id: string;
+  deviceLabel: string;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export type SessionExpiryReason = "absolute" | "inactivity";
+
+function computeSessionExpiryReason(
+  row: { created_at: string; expires_at: string; last_activity_at?: string | null },
+  nowMs = Date.now(),
+): SessionExpiryReason | null {
+  const createdMs = Date.parse(row.created_at);
+  const expiresMs = Date.parse(row.expires_at);
+  const lastActivityMs = Date.parse(row.last_activity_at || row.created_at);
+
+  if (!Number.isFinite(createdMs) || !Number.isFinite(expiresMs) || !Number.isFinite(lastActivityMs)) {
+    return "absolute";
+  }
+  if (nowMs >= expiresMs || nowMs >= createdMs + SESSION_ABSOLUTE_MAX_MS) {
+    return "absolute";
+  }
+  if (nowMs >= lastActivityMs + SESSION_INACTIVITY_MAX_MS) {
+    return "inactivity";
+  }
+  return null;
+}
+
+function summarizeUserAgent(ua: string): string {
+  const clean = (ua || "").trim();
+  if (!clean) return "Web Browser";
+  const browser = clean.includes("Edg/")
+    ? "Edge"
+    : clean.includes("Chrome/") && !clean.includes("Edg/")
+      ? "Chrome"
+      : clean.includes("Firefox/")
+        ? "Firefox"
+        : clean.includes("Safari/") && !clean.includes("Chrome/")
+          ? "Safari"
+          : "Browser";
+  const os = clean.includes("Android")
+    ? "Android"
+    : clean.includes("iPhone") || clean.includes("iPad")
+      ? "iOS"
+      : clean.includes("Windows")
+        ? "Windows"
+        : clean.includes("Mac OS X")
+          ? "macOS"
+          : clean.includes("Linux")
+            ? "Linux"
+            : "Device";
+  return `${browser} on ${os}`;
+}
+
 export async function createSessionRecord(
   userId: string,
   rememberMe: boolean,
   userAgent = "",
-): Promise<{ rawToken: string; expiresAt: string }> {
+  options?: { now?: Date },
+): Promise<{
+  id: string;
+  rawToken: string;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+}> {
+  const nowMs = options?.now ? options.now.getTime() : Date.now();
+  const createdAt = new Date(nowMs).toISOString();
+  const lastActivityAt = createdAt;
+  const ttlMs = rememberMe ? SESSION_ABSOLUTE_MAX_MS : Math.min(2 * 86_400_000, SESSION_ABSOLUTE_MAX_MS);
+  const expiresAt = new Date(nowMs + ttlMs).toISOString();
+  const sessionId = crypto.randomUUID();
   const rawToken = generateOpaqueToken(32);
   const tokenHash = hashToken(rawToken);
-  const ttlMs = rememberMe ? 30 * 86_400_000 : 2 * 86_400_000;
-  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+  const sanitizedUa = userAgent.slice(0, 300);
 
-  await dbRun(
-    `INSERT INTO sessions (id, user_id, token_hash, remember_me, expires_at, user_agent, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    crypto.randomUUID(),
-    userId,
+  await withDbTransaction(async (tx) => {
+    if (isPostgresMode()) {
+      await tx.get("SELECT id FROM users WHERE id = ? FOR UPDATE", userId);
+    }
+
+    const existingSessions = await tx.all<{
+      id: string;
+      created_at: string;
+      expires_at: string;
+      last_activity_at: string | null;
+    }>(
+      "SELECT id, created_at, expires_at, last_activity_at FROM sessions WHERE user_id = ?",
+      userId,
+    );
+
+    const expiredIds: string[] = [];
+    let activeCount = 0;
+    for (const row of existingSessions) {
+      if (computeSessionExpiryReason(row, nowMs) !== null) {
+        expiredIds.push(row.id);
+      } else {
+        activeCount += 1;
+      }
+    }
+
+    if (expiredIds.length > 0) {
+      const placeholders = expiredIds.map(() => "?").join(", ");
+      await tx.run(
+        `DELETE FROM sessions WHERE user_id = ? AND id IN (${placeholders})`,
+        userId,
+        ...expiredIds,
+      );
+    }
+
+    if (activeCount >= MAX_ACTIVE_DEVICES_PER_USER) {
+      throw new MaxActiveDevicesError(activeCount);
+    }
+
+    await tx.run(
+      `INSERT INTO sessions (id, user_id, token_hash, remember_me, expires_at, last_activity_at, user_agent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      sessionId,
+      userId,
+      tokenHash,
+      dbBool(rememberMe),
+      expiresAt,
+      lastActivityAt,
+      sanitizedUa,
+      createdAt,
+    );
+  });
+
+  return { id: sessionId, rawToken, createdAt, lastActivityAt, expiresAt };
+}
+
+export async function inspectSessionByToken(
+  rawToken: string,
+  options?: { touchActivity?: boolean; now?: Date },
+): Promise<{
+  user: AuthenticatedSessionUser | null;
+  expired: boolean;
+  expiredReason: SessionExpiryReason | null;
+  sessionId?: string;
+}> {
+  const nowMs = options?.now ? options.now.getTime() : Date.now();
+  const tokenHash = hashToken(rawToken);
+  const sessionRow = await dbGet<{
+    id: string;
+    user_id: string;
+    created_at: string;
+    expires_at: string;
+    last_activity_at: string | null;
+  }>(
+    "SELECT id, user_id, created_at, expires_at, last_activity_at FROM sessions WHERE token_hash = ?",
     tokenHash,
-    dbBool(rememberMe),
-    expiresAt,
-    userAgent.slice(0, 300),
-    nowIso(),
   );
+  if (!sessionRow) {
+    return { user: null, expired: false, expiredReason: null };
+  }
 
-  return { rawToken, expiresAt };
+  const expiredReason = computeSessionExpiryReason(sessionRow, nowMs);
+  if (expiredReason) {
+    await dbRun("DELETE FROM sessions WHERE id = ?", sessionRow.id);
+    return { user: null, expired: true, expiredReason };
+  }
+
+  if (options?.touchActivity) {
+    await dbRun(
+      "UPDATE sessions SET last_activity_at = ? WHERE id = ?",
+      new Date(nowMs).toISOString(),
+      sessionRow.id,
+    );
+  }
+
+  const user = await getAuthenticatedUserById(sessionRow.user_id);
+  return { user, expired: false, expiredReason: null, sessionId: sessionRow.id };
 }
 
 export async function getSessionUserByToken(
   rawToken: string,
+  options?: { touchActivity?: boolean; now?: Date },
 ): Promise<AuthenticatedSessionUser | null> {
-  const tokenHash = hashToken(rawToken);
-  const sessionRow = await dbGet<{ user_id: string; expires_at: string }>(
-    "SELECT user_id, expires_at FROM sessions WHERE token_hash = ?",
-    tokenHash,
+  const result = await inspectSessionByToken(rawToken, options);
+  return result.user;
+}
+
+export async function listUserActiveSessions(
+  userId: string,
+  currentRawToken?: string,
+  nowMs = Date.now(),
+): Promise<ActiveDeviceSessionSummary[]> {
+  const rows = await dbAll<{
+    id: string;
+    token_hash: string;
+    created_at: string;
+    expires_at: string;
+    last_activity_at: string | null;
+    user_agent: string | null;
+  }>(
+    `SELECT id, token_hash, created_at, expires_at, last_activity_at, user_agent
+     FROM sessions
+     WHERE user_id = ?
+     ORDER BY COALESCE(last_activity_at, created_at) DESC, created_at DESC`,
+    userId,
   );
 
-  if (!sessionRow) return null;
-  if (Date.parse(sessionRow.expires_at) <= Date.now()) {
-    await dbRun("DELETE FROM sessions WHERE token_hash = ?", tokenHash);
-    return null;
+  const currentHash = currentRawToken ? hashToken(currentRawToken) : null;
+  const expiredIds: string[] = [];
+  const active: ActiveDeviceSessionSummary[] = [];
+
+  for (const row of rows) {
+    if (computeSessionExpiryReason(row, nowMs) !== null) {
+      expiredIds.push(row.id);
+      continue;
+    }
+    active.push({
+      id: row.id,
+      deviceLabel: summarizeUserAgent(row.user_agent || ""),
+      createdAt: String(row.created_at),
+      lastActivityAt: String(row.last_activity_at || row.created_at),
+      expiresAt: String(row.expires_at),
+      isCurrent: Boolean(currentHash && row.token_hash === currentHash),
+    });
   }
 
-  return getAuthenticatedUserById(sessionRow.user_id);
+  if (expiredIds.length > 0) {
+    const placeholders = expiredIds.map(() => "?").join(", ");
+    await dbRun(
+      `DELETE FROM sessions WHERE user_id = ? AND id IN (${placeholders})`,
+      userId,
+      ...expiredIds,
+    );
+  }
+
+  return active;
+}
+
+export async function revokeUserSessionById(userId: string, sessionId: string): Promise<boolean> {
+  const res = await dbRun(
+    "DELETE FROM sessions WHERE id = ? AND user_id = ?",
+    sessionId,
+    userId,
+  );
+  return res.changes > 0;
+}
+
+async function queryJoinedAuthenticatedUser(
+  userId: string,
+): Promise<AuthenticatedSessionUser | null> {
+  const row = await dbGet<Record<string, unknown>>(
+    `SELECT
+       u.id AS u_id,
+       u.email AS u_email,
+       u.email_verified AS u_email_verified,
+       u.auth_provider AS u_auth_provider,
+       p.id AS p_id,
+       p.user_id AS p_user_id,
+       p.full_name AS p_full_name,
+       p.avatar_url AS p_avatar_url,
+       p.bio AS p_bio,
+       p.timezone AS p_timezone,
+       p.location_label AS p_location_label,
+       p.referral_code AS p_referral_code,
+       p.created_at AS p_created_at,
+       p.updated_at AS p_updated_at,
+       up.id AS up_id,
+       up.user_id AS up_user_id,
+       up.theme_mode AS up_theme_mode,
+       up.manual_season AS up_manual_season,
+       up.season_calendar AS up_season_calendar,
+       up.easy_mode AS up_easy_mode,
+       up.font_scale AS up_font_scale,
+       up.high_contrast AS up_high_contrast,
+       up.reduced_motion AS up_reduced_motion,
+       up.sound_enabled AS up_sound_enabled,
+       up.sound_volume AS up_sound_volume,
+       up.sound_choice AS up_sound_choice,
+       up.default_reminder_minutes AS up_default_reminder_minutes,
+       up.desktop_notifications AS up_desktop_notifications,
+       up.morning_summary_enabled AS up_morning_summary_enabled,
+       up.morning_summary_time AS up_morning_summary_time,
+       up.evening_summary_enabled AS up_evening_summary_enabled,
+       up.evening_summary_time AS up_evening_summary_time,
+       up.week_starts_on AS up_week_starts_on,
+       up.show_weather AS up_show_weather,
+       up.weather_lat AS up_weather_lat,
+       up.weather_lon AS up_weather_lon,
+       up.weekly_report_enabled AS up_weekly_report_enabled,
+       up.weekly_report_day AS up_weekly_report_day,
+       up.created_at AS up_created_at,
+       up.updated_at AS up_updated_at
+     FROM users u
+     INNER JOIN profiles p ON p.user_id = u.id
+     INNER JOIN user_preferences up ON up.user_id = u.id
+     WHERE u.id = ?`,
+    userId,
+  );
+  if (!row) return null;
+
+  return {
+    id: String(row.u_id),
+    email: String(row.u_email),
+    emailVerified: Boolean(row.u_email_verified),
+    authProvider: row.u_auth_provider as UserRecord["authProvider"],
+    profile: mapProfile({
+      id: row.p_id,
+      user_id: row.p_user_id,
+      full_name: row.p_full_name,
+      avatar_url: row.p_avatar_url,
+      bio: row.p_bio,
+      timezone: row.p_timezone,
+      location_label: row.p_location_label,
+      referral_code: row.p_referral_code,
+      created_at: row.p_created_at,
+      updated_at: row.p_updated_at,
+    }),
+    preferences: mapPreferences({
+      id: row.up_id,
+      user_id: row.up_user_id,
+      theme_mode: row.up_theme_mode,
+      manual_season: row.up_manual_season,
+      season_calendar: row.up_season_calendar,
+      easy_mode: row.up_easy_mode,
+      font_scale: row.up_font_scale,
+      high_contrast: row.up_high_contrast,
+      reduced_motion: row.up_reduced_motion,
+      sound_enabled: row.up_sound_enabled,
+      sound_volume: row.up_sound_volume,
+      sound_choice: row.up_sound_choice,
+      default_reminder_minutes: row.up_default_reminder_minutes,
+      desktop_notifications: row.up_desktop_notifications,
+      morning_summary_enabled: row.up_morning_summary_enabled,
+      morning_summary_time: row.up_morning_summary_time,
+      evening_summary_enabled: row.up_evening_summary_enabled,
+      evening_summary_time: row.up_evening_summary_time,
+      week_starts_on: row.up_week_starts_on,
+      show_weather: row.up_show_weather,
+      weather_lat: row.up_weather_lat,
+      weather_lon: row.up_weather_lon,
+      weekly_report_enabled: row.up_weekly_report_enabled,
+      weekly_report_day: row.up_weekly_report_day,
+      created_at: row.up_created_at,
+      updated_at: row.up_updated_at,
+    }),
+  };
 }
 
 export async function getAuthenticatedUserById(
   userId: string,
 ): Promise<AuthenticatedSessionUser | null> {
+  const joined = await queryJoinedAuthenticatedUser(userId);
+  if (joined) return joined;
+
   const user = await findUserById(userId);
   if (!user) return null;
 
   await ensureUserDefaults(user.id, user.email.split("@")[0] || "User");
-
-  const profileRow = (await dbGet<Record<string, unknown>>(
-    "SELECT * FROM profiles WHERE user_id = ?",
-    userId,
-  ))!;
-  const prefRow = (await dbGet<Record<string, unknown>>(
-    "SELECT * FROM user_preferences WHERE user_id = ?",
-    userId,
-  ))!;
-
-  return {
-    id: user.id,
-    email: user.email,
-    emailVerified: user.emailVerified,
-    authProvider: user.authProvider,
-    profile: mapProfile(profileRow),
-    preferences: mapPreferences(prefRow),
-  };
+  return queryJoinedAuthenticatedUser(userId);
 }
 
 export async function deleteSessionByToken(rawToken: string): Promise<void> {
@@ -2145,6 +2452,7 @@ export async function exportUserData(userId: string) {
 }
 
 export async function deleteUserAccount(userId: string): Promise<boolean> {
+  await deleteAllUserAttachments(userId).catch(() => undefined);
   const res = await dbRun("DELETE FROM users WHERE id = ?", userId);
   return res.changes > 0;
 }

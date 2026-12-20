@@ -34,13 +34,15 @@ export function LandingPageClient() {
           backdropFilter: "blur(10px)",
         }}
       >
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-          <SeasonaBrand href="/" />
-          <nav aria-label="Landing" className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <SeasonaBrand href="/" />
+          </div>
+          <nav aria-label="Landing" className="flex shrink-0 items-center gap-2 sm:gap-3">
             {user ? (
               <Link
                 href="/dashboard"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm"
+                className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm sm:min-h-[44px] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
                 Open Dashboard
@@ -50,14 +52,14 @@ export function LandingPageClient() {
               <>
                 <Link
                   href="/login"
-                  className="inline-flex min-h-[44px] items-center rounded-xl border px-4 py-2 text-sm font-semibold"
+                  className="inline-flex min-h-[42px] items-center whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold sm:min-h-[44px] sm:px-4 sm:text-sm"
                   style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface)" }}
                 >
                   Log in
                 </Link>
                 <Link
                   href="/signup"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-5 py-2 text-sm font-semibold shadow-sm"
+                  className="inline-flex min-h-[42px] items-center gap-1 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm sm:min-h-[44px] sm:gap-1.5 sm:px-5 sm:text-sm"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
                   Get Started

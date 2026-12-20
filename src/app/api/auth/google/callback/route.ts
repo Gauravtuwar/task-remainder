@@ -5,8 +5,13 @@ import {
   consumeOAuthStateRecord,
   createSessionRecord,
   findOrCreateGoogleUser,
+  MaxActiveDevicesError,
 } from "@/lib/db/repository";
-import { getCanonicalRequestOrigin, verifySignedOAuthState } from "@/lib/security";
+import {
+  getCanonicalRequestOrigin,
+  SessionSecretConfigError,
+  verifySignedOAuthState,
+} from "@/lib/security";
 import { getGoogleOAuthConfig, isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { GOOGLE_OAUTH_FROM_COOKIE, GOOGLE_OAUTH_STATE_COOKIE } from "../route";
@@ -43,7 +48,22 @@ export async function GET(request: Request) {
   const cookieStore = await cookies();
   const fromCookie = cookieStore.get(GOOGLE_OAUTH_FROM_COOKIE)?.value;
   const cookieState = cookieStore.get(GOOGLE_OAUTH_STATE_COOKIE)?.value;
-  const parsedSignedState = state ? verifySignedOAuthState(state) : null;
+  let parsedSignedState: ReturnType<typeof verifySignedOAuthState> | null = null;
+  if (state) {
+    try {
+      parsedSignedState = verifySignedOAuthState(state);
+    } catch (err) {
+      if (err instanceof SessionSecretConfigError) {
+        console.error("[TASKER Security Error] Missing or weak SESSION_SECRET on Google OAuth callback.");
+        return redirectWithCleanup(
+          `${origin}/${fromCookie === "signup" ? "signup" : "login"}?error=${encodeURIComponent(
+            "Authentication server configuration is incomplete. Contact the administrator.",
+          )}`,
+        );
+      }
+      throw err;
+    }
+  }
 
   let authPage: "login" | "signup" =
     fromCookie === "signup" || parsedSignedState?.fromPage === "signup"
@@ -176,7 +196,12 @@ export async function GET(request: Request) {
       const response = redirectWithCleanup(`${origin}/dashboard?auth=google`, 302);
       attachSessionCookieToResponse(response, session.rawToken, session.expiresAt, request);
       return response;
-    } catch {
+    } catch (err) {
+      if (err instanceof MaxActiveDevicesError) {
+        return redirectWithCleanup(
+          `${origin}/${authPage}?error=${encodeURIComponent(err.message)}`,
+        );
+      }
       return redirectWithCleanup(
         `${origin}/${authPage}?error=${encodeURIComponent(
           "Network error while connecting to Google authentication. Please check your connection and try again.",
@@ -223,16 +248,31 @@ export async function GET(request: Request) {
             null,
           emailVerified: true,
         });
-        const session = await createSessionRecord(
-          localUser.id,
-          true,
-          request.headers.get("user-agent") || "",
-        );
-        const response = redirectWithCleanup(`${origin}/dashboard?auth=google`, 302);
-        attachSessionCookieToResponse(response, session.rawToken, session.expiresAt, request);
-        return response;
+        try {
+          const session = await createSessionRecord(
+            localUser.id,
+            true,
+            request.headers.get("user-agent") || "",
+          );
+          const response = redirectWithCleanup(`${origin}/dashboard?auth=google`, 302);
+          attachSessionCookieToResponse(response, session.rawToken, session.expiresAt, request);
+          return response;
+        } catch (err) {
+          if (err instanceof MaxActiveDevicesError) {
+            await supabase.auth.signOut().catch(() => undefined);
+            return redirectWithCleanup(
+              `${origin}/${authPage}?error=${encodeURIComponent(err.message)}`,
+            );
+          }
+          throw err;
+        }
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof MaxActiveDevicesError) {
+        return redirectWithCleanup(
+          `${origin}/${authPage}?error=${encodeURIComponent(err.message)}`,
+        );
+      }
       return redirectWithCleanup(
         `${origin}/${authPage}?error=${encodeURIComponent(
           "Network failure while completing Supabase Google sign-in.",

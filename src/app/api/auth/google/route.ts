@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { isHttpsRequest } from "@/lib/auth";
 import { createOAuthStateRecord } from "@/lib/db/repository";
-import { createSignedOAuthState, getCanonicalRequestOrigin } from "@/lib/security";
+import {
+  createSignedOAuthState,
+  getCanonicalRequestOrigin,
+  SessionSecretConfigError,
+} from "@/lib/security";
 import { getGoogleOAuthConfig, isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -17,7 +21,21 @@ export async function GET(request: Request) {
   const googleCfg = getGoogleOAuthConfig();
 
   if (googleCfg.configured) {
-    const state = createSignedOAuthState(fromPage);
+    let state: string;
+    try {
+      state = createSignedOAuthState(fromPage);
+    } catch (err) {
+      if (err instanceof SessionSecretConfigError) {
+        console.error("[TASKER Security Error] Missing or weak SESSION_SECRET for Google OAuth.");
+        return NextResponse.redirect(
+          `${origin}/${fromPage}?error=${encodeURIComponent(
+            "Authentication server configuration is incomplete. Contact the administrator.",
+          )}`,
+          302,
+        );
+      }
+      throw err;
+    }
     await createOAuthStateRecord({ state, fromPage, origin, ttlMinutes: 15 });
 
     const params = new URLSearchParams({

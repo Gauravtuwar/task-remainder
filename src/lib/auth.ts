@@ -6,7 +6,8 @@ import {
   findUserByEmail,
   findUserById,
   getAuthenticatedUserById,
-  getSessionUserByToken,
+  inspectSessionByToken,
+  type SessionExpiryReason,
 } from "./db/repository";
 import { isSupabaseConfigured } from "./supabase/config";
 import { createSupabaseServerClient } from "./supabase/server";
@@ -55,6 +56,19 @@ export async function setSessionCookie(
   });
 }
 
+export function attachClearedSessionCookieToResponse(
+  response: { cookies: { set: (name: string, value: string, options: Record<string, unknown>) => void } },
+  request?: Request,
+): void {
+  response.cookies.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttpsRequest(request),
+    path: "/",
+    maxAge: 0,
+  });
+}
+
 export async function clearSessionCookie(request?: Request): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, "", {
@@ -66,15 +80,31 @@ export async function clearSessionCookie(request?: Request): Promise<void> {
   });
 }
 
-export async function getCurrentUser(): Promise<AuthenticatedSessionUser | null> {
+export interface CurrentUserStatus {
+  user: AuthenticatedSessionUser | null;
+  expired: boolean;
+  expiredReason: SessionExpiryReason | null;
+  hadCookie: boolean;
+  sessionId?: string;
+}
+
+export async function getCurrentUserWithStatus(
+  options?: { touchActivity?: boolean },
+): Promise<CurrentUserStatus> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
-    const user = await getSessionUserByToken(token);
-    if (user) return user;
+    const inspected = await inspectSessionByToken(token, options);
+    return {
+      user: inspected.user,
+      expired: inspected.expired,
+      expiredReason: inspected.expiredReason,
+      hadCookie: true,
+      sessionId: inspected.sessionId,
+    };
   }
 
-  // Fallback check for Supabase Auth session when Supabase is configured
+  // Fallback check for Supabase Auth session when no TASKER session cookie is present
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createSupabaseServerClient();
@@ -113,7 +143,12 @@ export async function getCurrentUser(): Promise<AuthenticatedSessionUser | null>
               });
             }
           }
-          return getAuthenticatedUserById(localUser.id);
+          return {
+            user: await getAuthenticatedUserById(localUser.id),
+            expired: false,
+            expiredReason: null,
+            hadCookie: false,
+          };
         }
       }
     } catch {
@@ -121,5 +156,12 @@ export async function getCurrentUser(): Promise<AuthenticatedSessionUser | null>
     }
   }
 
-  return null;
+  return { user: null, expired: false, expiredReason: null, hadCookie: false };
+}
+
+export async function getCurrentUser(
+  options?: { touchActivity?: boolean },
+): Promise<AuthenticatedSessionUser | null> {
+  const result = await getCurrentUserWithStatus(options);
+  return result.user;
 }

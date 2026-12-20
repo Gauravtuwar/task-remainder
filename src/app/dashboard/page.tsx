@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,11 +17,18 @@ import {
 } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
-import { FocusModeModal } from "@/components/FocusModeModal";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { StreakSection } from "@/components/StreakSection";
 import { TaskCard } from "@/components/TaskCard";
-import { TaskFormModal } from "@/components/TaskFormModal";
+
+const FocusModeModal = dynamic(
+  () => import("@/components/FocusModeModal").then((m) => m.FocusModeModal),
+  { ssr: false },
+);
+const TaskFormModal = dynamic(
+  () => import("@/components/TaskFormModal").then((m) => m.TaskFormModal),
+  { ssr: false },
+);
 import {
   addDaysToDateString,
   formatFullHeaderDate,
@@ -57,7 +65,8 @@ export default function DashboardPage() {
     try {
       const res = await fetch("/api/tasks", { cache: "no-store" });
       if (res.status === 401) {
-        router.push("/login");
+        const d = await readResponseJson<{ sessionExpired?: boolean }>(res);
+        router.push(d?.sessionExpired ? "/login?reason=session_expired" : "/login");
         return;
       }
       if (res.ok) {
@@ -70,13 +79,16 @@ export default function DashboardPage() {
     }
   }, [router]);
 
+  const currentUserId = user?.id ?? null;
   useEffect(() => {
     let active = true;
-    if (!user) {
+    if (!currentUserId) {
       fetch("/api/auth/me", { cache: "no-store" })
         .then(async (r) => {
-          const d = await readResponseJson<{ user: unknown }>(r);
-          if (active && (!r.ok || !d?.user)) router.push("/login");
+          const d = await readResponseJson<{ user: unknown; sessionExpired?: boolean }>(r);
+          if (active && (!r.ok || !d?.user)) {
+            router.push(d?.sessionExpired ? "/login?reason=session_expired" : "/login");
+          }
         })
         .catch(() => {
           if (active) router.push("/login");
@@ -86,7 +98,8 @@ export default function DashboardPage() {
         .then(async (res) => {
           if (!active) return;
           if (res.status === 401) {
-            router.push("/login");
+            const d = await readResponseJson<{ sessionExpired?: boolean }>(res);
+            router.push(d?.sessionExpired ? "/login?reason=session_expired" : "/login");
             return;
           }
           if (res.ok) {
@@ -102,7 +115,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [user, router]);
+  }, [currentUserId, router]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

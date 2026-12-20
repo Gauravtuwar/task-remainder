@@ -2,12 +2,14 @@
  * SECURITY RULE: NEVER cache private API responses (/api/*) or authenticated HTML routes.
  */
 
-const CACHE_NAME = "tasker-static-v1";
+const CACHE_NAME = "tasker-static-v2";
 const STATIC_PRECACHE_URLS = [
   "/offline",
   "/manifest.json",
+  "/logo.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
   "/icons/icon-maskable-192.png",
   "/icons/icon-maskable-512.png",
 ];
@@ -17,6 +19,7 @@ function isPublicStaticAsset(pathname) {
     pathname.startsWith("/_next/static/") ||
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/screenshots/") ||
+    pathname === "/logo.png" ||
     pathname === "/manifest.json" ||
     pathname === "/favicon.ico" ||
     pathname === "/offline"

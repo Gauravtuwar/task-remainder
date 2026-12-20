@@ -1,14 +1,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Plus } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { TaskCard } from "@/components/TaskCard";
-import { TaskFormModal } from "@/components/TaskFormModal";
 import { addDaysToDateString, getTodayDateString } from "@/lib/dates";
+
+const TaskFormModal = dynamic(
+  () => import("@/components/TaskFormModal").then((m) => m.TaskFormModal),
+  { ssr: false },
+);
 
 export default function UpcomingTasksPage() {
   const router = useRouter();

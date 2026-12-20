@@ -7,13 +7,19 @@ import type {
   GemTransactionRecord,
   HabitCategory,
   HabitRecord,
+  NotificationRecord,
   TaskDifficulty,
   TaskRecord,
   UserGemsRecord,
   WeeklyProductivityReport,
 } from "@/types/seasona";
 import { dbAll, dbBool, dbGet, dbRun, withDbTransaction, type DbExecutor } from "./client";
-import { addDaysToDateString, getTodayDateString } from "../dates";
+import {
+  addDaysToDateString,
+  getCurrentTimeString,
+  getTodayDateString,
+  isValidTimeZone,
+} from "../dates";
 import { sendTransactionalEmail } from "../email";
 import { generateOpaqueToken, sanitizeText } from "../security";
 
@@ -985,83 +991,110 @@ export async function getGroupLeaderboard(
     groupId,
   );
 
-  const rawEntries = await Promise.all(
-    members.map(async (m) => {
-      const isSelf = m.user_id === userId;
-      const share = Boolean(m.share_stats) || isSelf;
+  const sharedUserIds = members
+    .filter((m) => Boolean(m.share_stats) || m.user_id === userId)
+    .map((m) => m.user_id);
 
-      if (!share) {
-        return {
-          userId: m.user_id,
-          fullName: m.full_name,
-          tasksCompleted: 0,
-          gemsEarned: 0,
-          currentStreak: 0,
-          habitsCompleted: 0,
-          score: 0,
-          rank: 0,
-          isCurrentUser: isSelf,
-          achievements: ["Private Mode"],
-        };
-      }
+  const taskCountMap = new Map<string, number>();
+  const gemSumMap = new Map<string, number>();
+  const habitCountMap = new Map<string, number>();
 
-      const taskRow = await dbGet<{ cnt: number }>(
-        `SELECT COUNT(*) as cnt FROM tasks
-         WHERE user_id = ? AND status = 'completed' AND verification_status = 'verified'
-           AND scheduled_date >= ? AND scheduled_date <= ?`,
-        m.user_id,
+  if (sharedUserIds.length > 0) {
+    const placeholders = sharedUserIds.map(() => "?").join(", ");
+    const [taskRows, gemRows, habitRows] = await Promise.all([
+      dbAll<{ user_id: string; cnt: number }>(
+        `SELECT user_id, COUNT(*) as cnt
+         FROM tasks
+         WHERE user_id IN (${placeholders})
+           AND status = 'completed'
+           AND verification_status = 'verified'
+           AND scheduled_date >= ?
+           AND scheduled_date <= ?
+         GROUP BY user_id`,
+        ...sharedUserIds,
         startDate,
         today,
-      );
-
-      const gemRow = await dbGet<{ total: number }>(
-        `SELECT COALESCE(SUM(delta), 0) as total FROM gem_transactions
-         WHERE user_id = ? AND delta > 0 AND tx_type IN ('task_reward', 'activity_reward', 'habit_bonus')
-           AND substr(CAST(created_at AS TEXT), 1, 10) >= ? AND substr(CAST(created_at AS TEXT), 1, 10) <= ?`,
-        m.user_id,
+      ),
+      dbAll<{ user_id: string; total: number }>(
+        `SELECT user_id, COALESCE(SUM(delta), 0) as total
+         FROM gem_transactions
+         WHERE user_id IN (${placeholders})
+           AND delta > 0
+           AND tx_type IN ('task_reward', 'activity_reward', 'habit_bonus')
+           AND substr(CAST(created_at AS TEXT), 1, 10) >= ?
+           AND substr(CAST(created_at AS TEXT), 1, 10) <= ?
+         GROUP BY user_id`,
+        ...sharedUserIds,
         startDate,
         today,
-      );
-
-      const habitRow = await dbGet<{ cnt: number }>(
-        `SELECT COUNT(*) as cnt FROM habit_logs
-         WHERE user_id = ? AND completed_date >= ? AND completed_date <= ?`,
-        m.user_id,
+      ),
+      dbAll<{ user_id: string; cnt: number }>(
+        `SELECT user_id, COUNT(*) as cnt
+         FROM habit_logs
+         WHERE user_id IN (${placeholders})
+           AND completed_date >= ?
+           AND completed_date <= ?
+         GROUP BY user_id`,
+        ...sharedUserIds,
         startDate,
         today,
-      );
+      ),
+    ]);
 
-      const tasksCompleted = Number(taskRow?.cnt ?? 0);
-      const gemsEarned = Number(gemRow?.total ?? 0);
-      const habitsCompleted = Number(habitRow?.cnt ?? 0);
-      const currentStreak = Number(m.current_streak ?? 0);
+    for (const r of taskRows) taskCountMap.set(r.user_id, Number(r.cnt ?? 0));
+    for (const r of gemRows) gemSumMap.set(r.user_id, Number(r.total ?? 0));
+    for (const r of habitRows) habitCountMap.set(r.user_id, Number(r.cnt ?? 0));
+  }
 
-      const score =
-        tasksCompleted * 10 +
-        gemsEarned * 5 +
-        habitsCompleted * 4 +
-        (period === "daily" ? 0 : currentStreak * 2);
+  const rawEntries = members.map((m) => {
+    const isSelf = m.user_id === userId;
+    const share = Boolean(m.share_stats) || isSelf;
 
-      const achievements: string[] = [];
-      if (currentStreak >= 3) achievements.push(`${currentStreak}d Streak`);
-      if (gemsEarned >= 10) achievements.push("Gem Collector");
-      if (tasksCompleted >= 5) achievements.push("Verified Finisher");
-      if (habitsCompleted >= 5) achievements.push("Habit Builder");
-
+    if (!share) {
       return {
         userId: m.user_id,
         fullName: m.full_name,
-        tasksCompleted,
-        gemsEarned,
-        currentStreak,
-        habitsCompleted,
-        score,
+        tasksCompleted: 0,
+        gemsEarned: 0,
+        currentStreak: 0,
+        habitsCompleted: 0,
+        score: 0,
         rank: 0,
         isCurrentUser: isSelf,
-        achievements,
+        achievements: ["Private Mode"],
       };
-    }),
-  );
+    }
+
+    const tasksCompleted = taskCountMap.get(m.user_id) ?? 0;
+    const gemsEarned = gemSumMap.get(m.user_id) ?? 0;
+    const habitsCompleted = habitCountMap.get(m.user_id) ?? 0;
+    const currentStreak = Number(m.current_streak ?? 0);
+
+    const score =
+      tasksCompleted * 10 +
+      gemsEarned * 5 +
+      habitsCompleted * 4 +
+      (period === "daily" ? 0 : currentStreak * 2);
+
+    const achievements: string[] = [];
+    if (currentStreak >= 3) achievements.push(`${currentStreak}d Streak`);
+    if (gemsEarned >= 10) achievements.push("Gem Collector");
+    if (tasksCompleted >= 5) achievements.push("Verified Finisher");
+    if (habitsCompleted >= 5) achievements.push("Habit Builder");
+
+    return {
+      userId: m.user_id,
+      fullName: m.full_name,
+      tasksCompleted,
+      gemsEarned,
+      currentStreak,
+      habitsCompleted,
+      score,
+      rank: 0,
+      isCurrentUser: isSelf,
+      achievements,
+    };
+  });
 
   rawEntries.sort(
     (a, b) =>
@@ -1242,21 +1275,17 @@ export async function deleteHabit(userId: string, habitId: string): Promise<bool
   return res.changes > 0;
 }
 
-export async function queueIncompleteHabitReminders(
+async function createHabitReminderNotifications(
   userId: string,
   timezone = "UTC",
   now = new Date(),
-): Promise<number> {
-  const today = getTodayDateString(timezone, now);
-  const hhmm = new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(now);
+): Promise<NotificationRecord[]> {
+  const safeTz = isValidTimeZone(timezone) ? timezone : "UTC";
+  const today = getTodayDateString(safeTz, now);
+  const hhmm = getCurrentTimeString(safeTz, now);
 
-  const habits = await listHabitsWithStats(userId, timezone, now);
-  let queued = 0;
+  const habits = await listHabitsWithStats(userId, safeTz, now);
+  const created: NotificationRecord[] = [];
 
   for (const h of habits) {
     if (h.completedToday || !h.reminderTime || h.reminderTime > hhmm) continue;
@@ -1268,18 +1297,77 @@ export async function queueIncompleteHabitReminders(
     );
     if (dup) continue;
 
+    const notifId = crypto.randomUUID();
+    const title = `Habit Reminder: ${h.title}`;
+    const body = `Keep your ${h.currentStreak}-day habit streak going today. ${marker}`;
+    const ts = nowIso();
+
     await dbRun(
       `INSERT INTO notifications (id, user_id, reminder_id, task_id, title, body, kind, is_read, created_at)
        VALUES (?, ?, NULL, NULL, ?, ?, 'reminder', FALSE, ?)`,
-      crypto.randomUUID(),
+      notifId,
       userId,
-      `Habit Reminder: ${h.title}`,
-      `Keep your ${h.currentStreak}-day habit streak going today. ${marker}`,
-      nowIso(),
+      title,
+      body,
+      ts,
     );
-    queued += 1;
+    created.push({
+      id: notifId,
+      userId,
+      reminderId: null,
+      taskId: null,
+      title,
+      body,
+      kind: "reminder",
+      isRead: false,
+      readAt: null,
+      actionTaken: null,
+      createdAt: ts,
+    });
   }
-  return queued;
+  return created;
+}
+
+export async function queueIncompleteHabitReminders(
+  userId: string,
+  timezone = "UTC",
+  now = new Date(),
+): Promise<number> {
+  const created = await createHabitReminderNotifications(userId, timezone, now);
+  return created.length;
+}
+
+export async function processDueHabitReminders(
+  now = new Date(),
+  userId?: string,
+): Promise<Array<{ userId: string; notification: NotificationRecord }>> {
+  const userRows = userId
+    ? await dbAll<{ user_id: string; timezone: string }>(
+        `SELECT DISTINCT h.user_id, COALESCE(p.timezone, 'UTC') as timezone
+         FROM habits h
+         LEFT JOIN profiles p ON p.user_id = h.user_id
+         WHERE h.user_id = ? AND h.is_active = TRUE AND h.reminder_time IS NOT NULL`,
+        userId,
+      )
+    : await dbAll<{ user_id: string; timezone: string }>(
+        `SELECT DISTINCT h.user_id, COALESCE(p.timezone, 'UTC') as timezone
+         FROM habits h
+         LEFT JOIN profiles p ON p.user_id = h.user_id
+         WHERE h.is_active = TRUE AND h.reminder_time IS NOT NULL`,
+      );
+
+  const delivered: Array<{ userId: string; notification: NotificationRecord }> = [];
+  for (const row of userRows) {
+    const notifications = await createHabitReminderNotifications(
+      row.user_id,
+      row.timezone || "UTC",
+      now,
+    );
+    for (const notification of notifications) {
+      delivered.push({ userId: row.user_id, notification });
+    }
+  }
+  return delivered;
 }
 
 // ==========================================
@@ -1561,7 +1649,8 @@ export async function processDueWeeklyReports(now = new Date()): Promise<number>
 
   let sentCount = 0;
   for (const row of rows) {
-    const tz = row.timezone || "UTC";
+    const rawTz = row.timezone || "UTC";
+    const tz = isValidTimeZone(rawTz) ? rawTz : "UTC";
     const weekdayName = new Intl.DateTimeFormat("en-US", {
       weekday: "short",
       timeZone: tz,

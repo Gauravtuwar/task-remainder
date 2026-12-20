@@ -1,3 +1,4 @@
+import { processDueHabitReminders } from "./db/gamification-repo";
 import { listDueReminders, markReminderDelivered } from "./db/repository";
 import { sendWebPushToUser } from "./push";
 
@@ -7,10 +8,13 @@ export async function processDueReminders(options?: {
 }): Promise<{
   processed: number;
   deliveredNotifications: number;
+  habitNotifications: number;
   pushSent: number;
 }> {
-  const due = await listDueReminders(options?.now ?? new Date(), options?.userId);
+  const now = options?.now ?? new Date();
+  const due = await listDueReminders(now, options?.userId);
   let deliveredNotifications = 0;
+  let habitNotifications = 0;
   let pushSent = 0;
 
   for (const item of due) {
@@ -32,9 +36,24 @@ export async function processDueReminders(options?: {
     pushSent += pushResult.sent;
   }
 
+  const dueHabits = await processDueHabitReminders(now, options?.userId);
+  for (const item of dueHabits) {
+    deliveredNotifications += 1;
+    habitNotifications += 1;
+    const pushResult = await sendWebPushToUser(item.userId, {
+      title: item.notification.title,
+      body: item.notification.body,
+      taskId: "",
+      notificationId: item.notification.id,
+      url: "/habits",
+    });
+    pushSent += pushResult.sent;
+  }
+
   return {
     processed: due.length,
     deliveredNotifications,
+    habitNotifications,
     pushSent,
   };
 }

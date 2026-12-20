@@ -176,25 +176,25 @@ export function AppShell({
             backdropFilter: "blur(10px)",
           }}
         >
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border lg:hidden"
+              className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border sm:min-h-[44px] sm:min-w-[44px] lg:hidden"
               style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface)" }}
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-            <div className="min-w-0 truncate lg:hidden">
-              <SeasonaBrand href="/dashboard" />
+            <div className="min-w-0 lg:hidden">
+              <SeasonaBrand href="/dashboard" compactOnMobile />
             </div>
             <div className="hidden sm:block">
               <SeasonBadge season={activeSeason} />
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             {/* Quick Seasonal Switcher */}
             <div className="relative">
               <button
@@ -202,7 +202,7 @@ export function AppShell({
                 onClick={() => setThemeMenuOpen((o) => !o)}
                 aria-expanded={themeMenuOpen}
                 aria-label="Change seasonal theme"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold sm:min-h-[44px] sm:px-3"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
@@ -218,7 +218,7 @@ export function AppShell({
 
               {themeMenuOpen && (
                 <div
-                  className="absolute right-0 z-50 mt-2 w-60 rounded-2xl border p-2 shadow-xl"
+                  className="fixed inset-x-3 top-16 z-50 rounded-2xl border p-2 shadow-xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-60"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-subtle)",
@@ -273,7 +273,7 @@ export function AppShell({
                 onClick={() => setProfileMenuOpen((o) => !o)}
                 aria-expanded={profileMenuOpen}
                 aria-label="Open profile menu"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-2.5 py-1.5"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-2 py-1.5 sm:min-h-[44px] sm:px-2.5"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
@@ -292,7 +292,7 @@ export function AppShell({
 
               {profileMenuOpen && (
                 <div
-                  className="absolute right-0 z-50 mt-2 w-56 rounded-2xl border p-2 shadow-xl"
+                  className="fixed inset-x-3 top-16 z-50 rounded-2xl border p-2 shadow-xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-56"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-subtle)",
@@ -425,7 +425,7 @@ export function AppShell({
             <Link
               key={item.href}
               href={item.href}
-              className="flex min-h-[44px] min-w-[56px] flex-col items-center justify-center rounded-lg px-2 py-1 text-[11px] font-semibold"
+              className="flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold"
               style={{ color: active ? "var(--accent)" : "var(--text-muted)" }}
             >
               <Icon className="h-5 w-5" aria-hidden="true" />

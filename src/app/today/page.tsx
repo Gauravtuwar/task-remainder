@@ -1,15 +1,23 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Plus, Sun, Target } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
-import { FocusModeModal } from "@/components/FocusModeModal";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { TaskCard } from "@/components/TaskCard";
-import { TaskFormModal } from "@/components/TaskFormModal";
 import { formatFullHeaderDate } from "@/lib/dates";
+
+const FocusModeModal = dynamic(
+  () => import("@/components/FocusModeModal").then((m) => m.FocusModeModal),
+  { ssr: false },
+);
+const TaskFormModal = dynamic(
+  () => import("@/components/TaskFormModal").then((m) => m.TaskFormModal),
+  { ssr: false },
+);
 
 export default function TodayTasksPage() {
   const router = useRouter();

@@ -1,17 +1,30 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-helpers";
 import { processDueReminders } from "@/lib/reminders";
 import { processDueWeeklyReports } from "@/lib/db/gamification-repo";
 
 function isAuthorizedCron(request: Request): boolean {
-  const configuredSecret = process.env.CRON_SECRET;
-  if (!configuredSecret) {
-    // Allow local worker on localhost when CRON_SECRET is unset
-    const host = request.headers.get("host") || "";
+  const configuredSecret = process.env.CRON_SECRET?.trim() || "";
+  const isPlaceholder =
+    !configuredSecret || /^(replace-with|your[-_]|paste[-_])/i.test(configuredSecret);
+
+  if (isPlaceholder) {
+    const isProduction =
+      process.env.VERCEL === "1" ||
+      process.env.VERCEL_ENV === "production" ||
+      process.env.NODE_ENV === "production";
+    if (isProduction) {
+      return false;
+    }
+    const host = (request.headers.get("host") || "").toLowerCase();
     return host.startsWith("localhost") || host.startsWith("127.0.0.1");
   }
+
+  const expected = `Bearer ${configuredSecret}`;
   const authHeader = request.headers.get("authorization") || "";
-  return authHeader === `Bearer ${configuredSecret}`;
+  if (authHeader.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(authHeader, "utf8"), Buffer.from(expected, "utf8"));
 }
 
 export async function POST(request: Request) {

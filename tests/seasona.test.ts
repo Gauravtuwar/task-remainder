@@ -17,12 +17,19 @@ import {
   parsePostgresConnectionConfig,
   sanitizePgConnectionString,
 } from "../src/lib/db/postgres";
-import { readUserAttachment, saveUserAttachment } from "../src/lib/storage";
+import {
+  readUserAttachment,
+  saveUserAttachment,
+  StorageConfigError,
+} from "../src/lib/storage";
+import { isWebPushConfigured } from "../src/lib/push";
 import {
   createSignedOAuthState,
   getCanonicalRequestOrigin,
   getRequestOrigin,
   hashPassword,
+  isSessionSecretConfigured,
+  SessionSecretConfigError,
   verifyPassword,
   verifySameOriginRequest,
   verifySignedOAuthState,
@@ -38,6 +45,7 @@ import {
   createSessionRecord,
   createTaskWithRecurrence,
   createUserAccount,
+  deleteSessionByToken,
   deleteTaskById,
   deleteUserAccount,
   evaluateUserStreak,
@@ -46,13 +54,21 @@ import {
   getAuthenticatedUserById,
   getSessionUserByToken,
   getTaskById,
+  inspectSessionByToken,
   listNotifications,
   listStreakFines,
   listTaskHistory,
   listTasks,
+  listUserActiveSessions,
   markEmailVerified,
+  MAX_ACTIVE_DEVICES_MESSAGE,
+  MAX_ACTIVE_DEVICES_PER_USER,
+  MaxActiveDevicesError,
   resetUserStreak,
   revokeAllUserSessions,
+  revokeUserSessionById,
+  SESSION_ABSOLUTE_MAX_MS,
+  SESSION_INACTIVITY_MAX_MS,
   TaskVerificationError,
   unfreezeUserStreakWithFine,
   updateTaskById,
@@ -1139,5 +1155,267 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     expect(swSource).toContain("CLEAR_USER_CACHE");
     expect(swSource).not.toContain('url.pathname.startsWith("/api/tasks")');
     expect(swSource).not.toContain('url.pathname.startsWith("/api/notifications")');
+  });
+
+  it("P0 Security & Persistence: fails closed without strong SESSION_SECRET or cloud storage in hosted production, validates VAPID, and schedules habit reminders via cron", async () => {
+    const prevSecret = process.env.SESSION_SECRET;
+    const prevVercel = process.env.VERCEL;
+    const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevVapidPub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    const prevVapidPriv = process.env.VAPID_PRIVATE_KEY;
+    const prevVapidSub = process.env.VAPID_SUBJECT;
+
+    try {
+      process.env.VERCEL = "1";
+      process.env.SESSION_SECRET = "seasona-local-dev-secret-change-in-production-32bytes";
+      expect(isSessionSecretConfigured()).toBe(false);
+      expect(() => createSignedOAuthState("login")).toThrow(SessionSecretConfigError);
+
+      process.env.SESSION_SECRET = "short-secret";
+      expect(isSessionSecretConfigured()).toBe(false);
+      expect(() => createSignedOAuthState("login")).toThrow(SessionSecretConfigError);
+
+      process.env.SESSION_SECRET = "a".repeat(48);
+      expect(isSessionSecretConfigured()).toBe(true);
+      const validState = createSignedOAuthState("signup");
+      expect(verifySignedOAuthState(validState)).toEqual({ valid: true, fromPage: "signup" });
+
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      await expect(
+        saveUserAttachment({
+          userId: "serverless-u1",
+          storedName: "proof.txt",
+          buffer: Buffer.from("data"),
+          contentType: "text/plain",
+        }),
+      ).rejects.toThrow(StorageConfigError);
+
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "YOUR_PUBLIC_KEY";
+      process.env.VAPID_PRIVATE_KEY = "YOUR_PRIVATE_KEY";
+      process.env.VAPID_SUBJECT = "mailto:admin@tasker.app";
+      expect(isWebPushConfigured()).toBe(false);
+
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "B".repeat(44);
+      process.env.VAPID_PRIVATE_KEY = "C".repeat(43);
+      process.env.VAPID_SUBJECT = "invalid-subject";
+      expect(isWebPushConfigured()).toBe(false);
+      process.env.VAPID_SUBJECT = "mailto:admin@tasker.app";
+      expect(isWebPushConfigured()).toBe(true);
+    } finally {
+      if (prevSecret === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = prevSecret;
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      if (prevSupaUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+      if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+      if (prevVapidPub === undefined) delete process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      else process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = prevVapidPub;
+      if (prevVapidPriv === undefined) delete process.env.VAPID_PRIVATE_KEY;
+      else process.env.VAPID_PRIVATE_KEY = prevVapidPriv;
+      if (prevVapidSub === undefined) delete process.env.VAPID_SUBJECT;
+      else process.env.VAPID_SUBJECT = prevVapidSub;
+    }
+
+    // Habit reminders must fire automatically inside processDueReminders (cron) without GET /api/habits
+    const cronUser = await createUserAccount({
+      email: "cron.habit@tasker.test",
+      fullName: "Cron Habit Tester",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "Invalid/Zone_Fallback",
+    });
+    const habit = await createHabit(cronUser.id, {
+      title: "Evening Journaling",
+      category: "meditation",
+      frequency: "daily",
+      targetDaysPerWeek: 7,
+      reminderTime: "00:01",
+    });
+
+    const cronRun1 = await processDueReminders({ userId: cronUser.id });
+    expect(cronRun1.habitNotifications).toBe(1);
+    const cronRun2 = await processDueReminders({ userId: cronUser.id });
+    expect(cronRun2.habitNotifications).toBe(0);
+
+    const notifs = await listNotifications(cronUser.id, 10);
+    expect(notifs.some((n) => n.title.includes(habit.title))).toBe(true);
+  });
+
+  it("enforces max 4 active devices, 15-day absolute lifetime, 7-day inactivity timeout, and official branding assets", async () => {
+    const t0 = new Date("2026-12-01T10:00:00.000Z");
+    const user = await createUserAccount({
+      email: "devices.owner@tasker.test",
+      fullName: "Multi Device User",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "UTC",
+    });
+
+    // Preserve user data across session lifecycle tests
+    const [existingTask] = await createTaskWithRecurrence(user.id, {
+      title: "Preserve across devices",
+      scheduledDate: "2026-12-01",
+      priority: "medium",
+      categoryName: "Work",
+    });
+
+    // TEST 1: Log in from 4 different devices -> all succeed
+    const s1 = await createSessionRecord(user.id, true, "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0", { now: t0 });
+    const s2 = await createSessionRecord(user.id, true, "Mozilla/5.0 (Macintosh) Safari/605.1", { now: t0 });
+    const s3 = await createSessionRecord(user.id, true, "Mozilla/5.0 (Android 14) Chrome/130.0", { now: t0 });
+    const s4 = await createSessionRecord(user.id, true, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1", { now: t0 });
+
+    expect(Date.parse(s1.expiresAt) - t0.getTime()).toBe(SESSION_ABSOLUTE_MAX_MS);
+    const activeFour = await listUserActiveSessions(user.id, s1.rawToken, t0.getTime());
+    expect(activeFour).toHaveLength(MAX_ACTIVE_DEVICES_PER_USER);
+    expect(activeFour.filter((s) => s.isCurrent)).toHaveLength(1);
+
+    // TEST 2: 5th device login is rejected with HTTP 403 error and never evicts devices 1..4
+    await expect(
+      createSessionRecord(user.id, true, "Mozilla/5.0 (Linux) Firefox/131.0", { now: t0 }),
+    ).rejects.toThrowError(MAX_ACTIVE_DEVICES_MESSAGE);
+    try {
+      await createSessionRecord(user.id, true, "Mozilla/5.0 (Linux) Firefox/131.0", { now: t0 });
+    } catch (err) {
+      expect(err).toBeInstanceOf(MaxActiveDevicesError);
+      expect((err as MaxActiveDevicesError).statusCode).toBe(403);
+    }
+
+    // All 4 original devices remain valid
+    expect(await getSessionUserByToken(s1.rawToken, { now: t0 })).not.toBeNull();
+    expect(await getSessionUserByToken(s2.rawToken, { now: t0 })).not.toBeNull();
+    expect(await getSessionUserByToken(s3.rawToken, { now: t0 })).not.toBeNull();
+    expect(await getSessionUserByToken(s4.rawToken, { now: t0 })).not.toBeNull();
+
+    // TEST 3: Logout from one device frees slot without affecting remaining 3 devices
+    await deleteSessionByToken(s2.rawToken);
+    expect(await getSessionUserByToken(s2.rawToken, { now: t0 })).toBeNull();
+    expect(await getSessionUserByToken(s1.rawToken, { now: t0 })).not.toBeNull();
+
+    const s5 = await createSessionRecord(user.id, true, "Mozilla/5.0 (Linux) Firefox/131.0", { now: t0 });
+    expect(await getSessionUserByToken(s5.rawToken, { now: t0 })).not.toBeNull();
+    expect(await getSessionUserByToken(s3.rawToken, { now: t0 })).not.toBeNull();
+    expect(await getSessionUserByToken(s4.rawToken, { now: t0 })).not.toBeNull();
+
+    // TEST 4: Persistent cookie header attributes via attachSessionCookieToResponse
+    const { NextResponse } = await import("next/server");
+    const { attachSessionCookieToResponse } = await import("../src/lib/auth");
+    const mockRes = NextResponse.json({ ok: true });
+    attachSessionCookieToResponse(
+      mockRes,
+      s1.rawToken,
+      s1.expiresAt,
+      new Request("https://tasker.example/api/auth/login"),
+    );
+    const setCookieHeader = mockRes.headers.get("set-cookie") || "";
+    expect(setCookieHeader).toContain("HttpOnly");
+    expect(setCookieHeader.toLowerCase()).toContain("samesite=lax");
+    expect(setCookieHeader).toContain("Secure");
+    expect(setCookieHeader).toContain("Expires=");
+
+    // TEST 6: 7-day inactivity timeout expires inactive sessions even if passive polls happened
+    const tDay6 = new Date(t0.getTime() + 6 * 86_400_000);
+    // Passive poll (`touchActivity: false`) MUST NOT extend inactivity timer for s3
+    const passiveCheck = await inspectSessionByToken(s3.rawToken, {
+      touchActivity: false,
+      now: tDay6,
+    });
+    expect(passiveCheck.user).not.toBeNull();
+
+    // TEST 7: Active usage (`touchActivity: true`) updates last_activity_at for s1 cleanly
+    const activeCheck = await inspectSessionByToken(s1.rawToken, {
+      touchActivity: true,
+      now: tDay6,
+    });
+    expect(activeCheck.user).not.toBeNull();
+
+    const tDay7Plus1s = new Date(t0.getTime() + SESSION_INACTIVITY_MAX_MS + 1000);
+    // s3 had no meaningful activity for >7 days -> expired!
+    const s3Expired = await inspectSessionByToken(s3.rawToken, {
+      touchActivity: false,
+      now: tDay7Plus1s,
+    });
+    expect(s3Expired.user).toBeNull();
+    expect(s3Expired.expired).toBe(true);
+    expect(s3Expired.expiredReason).toBe("inactivity");
+
+    // TEST 7 continued: s1 was active at day 6, so at day 10 it stays logged in
+    const tDay10 = new Date(t0.getTime() + 10 * 86_400_000);
+    const s1Day10 = await inspectSessionByToken(s1.rawToken, {
+      touchActivity: true,
+      now: tDay10,
+    });
+    expect(s1Day10.user).not.toBeNull();
+
+    // TEST 5 & 7: Even with activity at day 10, at day 15 + 1s it strictly expires (never extends > 15d)
+    const tDay15Plus1s = new Date(t0.getTime() + SESSION_ABSOLUTE_MAX_MS + 1000);
+    const s1ExpiredAbs = await inspectSessionByToken(s1.rawToken, {
+      touchActivity: true,
+      now: tDay15Plus1s,
+    });
+    expect(s1ExpiredAbs.user).toBeNull();
+    expect(s1ExpiredAbs.expired).toBe(true);
+    expect(s1ExpiredAbs.expiredReason).toBe("absolute");
+
+    // TEST 8: Expired sessions do not count against the 4-device limit
+    const freshSessions = await Promise.all([
+      createSessionRecord(user.id, true, "Chrome/1", { now: tDay15Plus1s }),
+      createSessionRecord(user.id, true, "Chrome/2", { now: tDay15Plus1s }),
+      createSessionRecord(user.id, true, "Chrome/3", { now: tDay15Plus1s }),
+      createSessionRecord(user.id, true, "Chrome/4", { now: tDay15Plus1s }),
+    ]);
+    expect(freshSessions).toHaveLength(4);
+
+    // TEST 9: Google OAuth respects the same 4-device cap and concurrency lock
+    const googleUser = await findOrCreateGoogleUser({
+      email: user.email,
+      fullName: "Multi Device User",
+      googleId: "google-sub-12345",
+      emailVerified: true,
+    });
+    await expect(
+      createSessionRecord(googleUser.id, true, "GoogleOAuthDevice5", { now: tDay15Plus1s }),
+    ).rejects.toThrowError(MaxActiveDevicesError);
+
+    // Revoke by ID requires matching user ownership (IDOR-safe)
+    const listed = await listUserActiveSessions(user.id, freshSessions[0].rawToken, tDay15Plus1s.getTime());
+    expect(listed).toHaveLength(4);
+    expect(await revokeUserSessionById("non-owner-id", listed[0].id)).toBe(false);
+    expect(await revokeUserSessionById(user.id, listed[1].id)).toBe(true);
+
+    // Concurrent burst of 3 logins when 3 exist: only 1 succeeds, 2 fail cleanly
+    const burst = await Promise.allSettled([
+      createSessionRecord(user.id, true, "Burst-A", { now: tDay15Plus1s }),
+      createSessionRecord(user.id, true, "Burst-B", { now: tDay15Plus1s }),
+      createSessionRecord(user.id, true, "Burst-C", { now: tDay15Plus1s }),
+    ]);
+    const fulfilledCount = burst.filter((r) => r.status === "fulfilled").length;
+    const rejectedMaxCount = burst.filter(
+      (r) => r.status === "rejected" && r.reason instanceof MaxActiveDevicesError,
+    ).length;
+    expect(fulfilledCount).toBe(1);
+    expect(rejectedMaxCount).toBe(2);
+
+    // TEST 10: Existing user task data remains completely intact
+    const preservedTask = await getTaskById(user.id, existingTask.id);
+    expect(preservedTask?.title).toBe("Preserve across devices");
+
+    // Official Logo & PWA asset verification (no legacy clover SVG in SeasonaBrand)
+    const rootDir = path.resolve(process.cwd());
+    expect(fs.existsSync(path.join(rootDir, "public/logo.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/icons/icon-192.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/icons/icon-512.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/icons/apple-touch-icon.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "src/app/favicon.ico"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "src/app/icon.png"))).toBe(true);
+    const brandTsx = fs.readFileSync(path.join(rootDir, "src/components/SeasonaBrand.tsx"), "utf8");
+    expect(brandTsx).toContain('/logo.png');
+    expect(brandTsx).not.toContain("#FFF4E0");
   });
 });

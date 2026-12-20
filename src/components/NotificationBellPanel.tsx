@@ -106,7 +106,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
         <div
           role="region"
           aria-label="Notification panel"
-          className="absolute right-0 z-50 mt-2 w-[min(92vw,390px)] overflow-hidden rounded-2xl border shadow-xl"
+          className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-2xl border shadow-xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-[390px]"
           style={{
             backgroundColor: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Calendar as CalendarIcon,
@@ -18,7 +19,11 @@ import {
 import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
 import { useSeasona } from "@/components/SeasonaProvider";
-import { TaskFormModal } from "@/components/TaskFormModal";
+
+const TaskFormModal = dynamic(
+  () => import("@/components/TaskFormModal").then((m) => m.TaskFormModal),
+  { ssr: false },
+);
 import {
   addDaysToDateString,
   formatReadableDate,
@@ -245,15 +250,15 @@ function CalendarPageInner() {
 
         {/* Navigation & View Switcher */}
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3 sm:p-4"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => navigateYear(-1)}
               aria-label="Previous year"
-              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border sm:min-h-[40px] sm:min-w-[40px]"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
@@ -262,7 +267,7 @@ function CalendarPageInner() {
               type="button"
               onClick={() => navigateStep(-1)}
               aria-label="Previous period"
-              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border sm:min-h-[40px] sm:min-w-[40px]"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
@@ -273,7 +278,7 @@ function CalendarPageInner() {
                 setCursorDate(today);
                 setSelectedDate(today);
               }}
-              className="min-h-[40px] rounded-xl border px-3.5 text-xs font-semibold"
+              className="min-h-[38px] rounded-xl border px-3 text-xs font-semibold sm:min-h-[40px] sm:px-3.5"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               Today
@@ -282,7 +287,7 @@ function CalendarPageInner() {
               type="button"
               onClick={() => navigateStep(1)}
               aria-label="Next period"
-              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border sm:min-h-[40px] sm:min-w-[40px]"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
@@ -291,12 +296,12 @@ function CalendarPageInner() {
               type="button"
               onClick={() => navigateYear(1)}
               aria-label="Next year"
-              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border sm:min-h-[40px] sm:min-w-[40px]"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <ChevronsRight className="h-4 w-4" aria-hidden="true" />
             </button>
-            <h2 className="ml-2 text-lg font-bold">{headerLabel}</h2>
+            <h2 className="ml-1 text-base font-bold sm:ml-2 sm:text-lg">{headerLabel}</h2>
           </div>
 
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Calendar views">
@@ -351,7 +356,7 @@ function CalendarPageInner() {
                     onClick={() => setSelectedDate(dateStr)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => handleDropOnDate(dateStr)}
-                    className="min-h-[104px] border-b border-r p-1.5 sm:p-2"
+                    className="min-h-[76px] min-w-0 overflow-hidden border-b border-r p-1 sm:min-h-[104px] sm:p-2"
                     style={{
                       borderColor: isSelected ? "var(--accent)" : "var(--border-subtle)",
                       backgroundColor: isToday ? "var(--accent-soft)" : inMonth ? "var(--bg-surface)" : "var(--bg-surface-soft)",

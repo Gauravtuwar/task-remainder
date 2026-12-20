@@ -75,6 +75,18 @@ export default function SettingsPage() {
   const [pwError, setPwError] = useState<string | null>(null);
 
   const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [activeDevices, setActiveDevices] = useState<
+    Array<{
+      id: string;
+      deviceLabel: string;
+      createdAt: string;
+      lastActivityAt: string;
+      expiresAt: string;
+      isCurrent: boolean;
+    }>
+  >([]);
+  const [devicesLoading, setDevicesLoading] = useState(true);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -104,6 +116,35 @@ export default function SettingsPage() {
         .catch(() => undefined);
     }
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    fetch("/api/account/sessions", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok || cancelled) return;
+        const d = await readResponseJson<{
+          sessions?: Array<{
+            id: string;
+            deviceLabel: string;
+            createdAt: string;
+            lastActivityAt: string;
+            expiresAt: string;
+            isCurrent: boolean;
+          }>;
+        }>(r);
+        if (!cancelled && d?.sessions) {
+          setActiveDevices(d.sessions);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setDevicesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,6 +250,35 @@ export default function SettingsPage() {
     setUser(null);
     router.push("/login");
     router.refresh();
+  };
+
+  const handleRevokeDevice = async (sessionId: string) => {
+    setRevokingSessionId(sessionId);
+    try {
+      const res = await fetch(`/api/account/sessions?id=${encodeURIComponent(sessionId)}`, {
+        method: "DELETE",
+      });
+      const data = await readResponseJson<{
+        error?: string;
+        signedOutCurrentDevice?: boolean;
+      }>(res);
+      if (!res.ok) {
+        showToast(data?.error || "Could not sign out device.");
+        return;
+      }
+      if (data?.signedOutCurrentDevice) {
+        setUser(null);
+        router.push("/login");
+        router.refresh();
+        return;
+      }
+      setActiveDevices((prev) => prev.filter((item) => item.id !== sessionId));
+      showToast("Device signed out.");
+    } catch {
+      showToast("Network error while signing out device.");
+    } finally {
+      setRevokingSessionId(null);
+    }
   };
 
   if (!user) return null;
@@ -779,6 +849,67 @@ export default function SettingsPage() {
               <p className="mt-2.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                 Install TASKER as a PWA on Android, iPhone (Share &rarr; Add to Home Screen), Windows, or macOS to pin the Smart Widget view.
               </p>
+            </div>
+
+            <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold">Active Devices ({activeDevices.length}/4)</h3>
+                <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Auto-logout after 7d inactivity or 15d max
+                </span>
+              </div>
+              <div className="mt-3 space-y-2">
+                {devicesLoading ? (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    Loading active devices...
+                  </p>
+                ) : activeDevices.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    No active session list available.
+                  </p>
+                ) : (
+                  activeDevices.map((device) => (
+                    <div
+                      key={device.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs"
+                      style={{
+                        borderColor: "var(--border-subtle)",
+                        backgroundColor: "var(--bg-surface-muted)",
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                          <span className="truncate">{device.deviceLabel}</span>
+                          {device.isCurrent && (
+                            <span
+                              className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                              style={{
+                                backgroundColor: "var(--accent-soft)",
+                                color: "var(--accent)",
+                              }}
+                            >
+                              This device
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                          Last active {new Date(device.lastActivityAt).toLocaleDateString()} · Expires{" "}
+                          {new Date(device.expiresAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={revokingSessionId === device.id}
+                        onClick={() => handleRevokeDevice(device.id)}
+                        className="min-h-[36px] shrink-0 rounded-lg border px-3 text-[11px] font-semibold disabled:opacity-50"
+                        style={{ borderColor: "var(--border-strong)" }}
+                      >
+                        {revokingSessionId === device.id ? "Signing out..." : "Sign out"}
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
 
             <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>

@@ -1,11 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { BarChart3 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { SocialLeaderboardSection } from "@/components/SocialLeaderboardSection";
-import { WeeklyReportSection } from "@/components/WeeklyReportSection";
+
+const SocialLeaderboardSection = dynamic(
+  () => import("@/components/SocialLeaderboardSection").then((m) => m.SocialLeaderboardSection),
+  { ssr: false },
+);
+const WeeklyReportSection = dynamic(
+  () => import("@/components/WeeklyReportSection").then((m) => m.WeeklyReportSection),
+  { ssr: false },
+);
 
 interface InsightsData {
   todayTotal: number;

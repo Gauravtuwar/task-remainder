@@ -1,15 +1,24 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import {
+  attachClearedSessionCookieToResponse,
+  getCurrentUserWithStatus,
+} from "@/lib/auth";
+import { getServerCapabilities } from "@/lib/capabilities";
 import { dbGet, isPostgresMode } from "@/lib/db/client";
 import { getPostgresDiagnosticMetadata } from "@/lib/db/postgres";
-import { isSmtpConfigured } from "@/lib/email";
-import { isWebPushConfigured } from "@/lib/push";
-import { isGoogleOAuthConfigured, isSupabaseConfigured } from "@/lib/supabase/config";
 
 export async function GET(request: Request) {
   let user = null;
+  let sessionExpired = false;
+  let expiredReason: string | null = null;
+  let shouldClearCookie = false;
+
   try {
-    user = await getCurrentUser();
+    const status = await getCurrentUserWithStatus({ touchActivity: false });
+    user = status.user;
+    sessionExpired = status.expired;
+    expiredReason = status.expiredReason;
+    shouldClearCookie = status.hadCookie && !status.user;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Session check failed";
     console.error(`[TASKER Auth Me Error] ${msg}`);
@@ -35,16 +44,12 @@ export async function GET(request: Request) {
       pgErrorMessage = msg;
     }
   }
-  return NextResponse.json({
+  const response = NextResponse.json({
     user,
+    sessionExpired,
+    expiredReason,
     capabilities: {
-      googleOAuthConfigured: isGoogleOAuthConfigured() || isSupabaseConfigured(),
-      supabaseConfigured: isSupabaseConfigured(),
-      webPushConfigured: isWebPushConfigured(),
-      vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || null,
-      smtpConfigured: isSmtpConfigured(),
-      databaseMode: postgres ? "postgresql" : process.env.VERCEL ? "ephemeral_sqlite" : "sqlite",
-      persistentDatabase: postgres || !process.env.VERCEL,
+      ...getServerCapabilities(),
       ...(checkDb
         ? {
             databaseConnected,
@@ -61,4 +66,8 @@ export async function GET(request: Request) {
         : {}),
     },
   });
+  if (shouldClearCookie) {
+    attachClearedSessionCookieToResponse(response, request);
+  }
+  return response;
 }

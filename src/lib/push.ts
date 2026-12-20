@@ -1,25 +1,56 @@
 import * as webpush from "web-push";
 import { listUserPushSubscriptions, removePushSubscription } from "./db/repository";
 
+function cleanVapidEnv(raw: string | undefined): string {
+  if (!raw) return "";
+  let cleaned = raw.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
+function isPlaceholder(val: string): boolean {
+  return !val || /^(PASTE_|YOUR_|replace-with|____)/i.test(val);
+}
+
+export function getWebPushPublicKey(): string | null {
+  const key = cleanVapidEnv(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  return !isPlaceholder(key) && key.length >= 32 ? key : null;
+}
+
 export function isWebPushConfigured(): boolean {
+  const pub = getWebPushPublicKey();
+  const priv = cleanVapidEnv(process.env.VAPID_PRIVATE_KEY);
+  const subject = cleanVapidEnv(process.env.VAPID_SUBJECT);
   return Boolean(
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY &&
-      process.env.VAPID_PRIVATE_KEY &&
-      process.env.VAPID_SUBJECT,
+    pub &&
+      !isPlaceholder(priv) &&
+      priv.length >= 32 &&
+      (subject.startsWith("mailto:") || /^https:\/\//i.test(subject)),
   );
 }
 
-let vapidConfigured = false;
+let configuredKeyHash = "";
 
 function ensureVapid(): boolean {
   if (!isWebPushConfigured()) return false;
-  if (!vapidConfigured) {
-    webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT!,
-      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-      process.env.VAPID_PRIVATE_KEY!,
-    );
-    vapidConfigured = true;
+  const pub = getWebPushPublicKey()!;
+  const priv = cleanVapidEnv(process.env.VAPID_PRIVATE_KEY);
+  const subject = cleanVapidEnv(process.env.VAPID_SUBJECT);
+  const sig = `${subject}|${pub}`;
+  if (configuredKeyHash !== sig) {
+    try {
+      webpush.setVapidDetails(subject, pub, priv);
+      configuredKeyHash = sig;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Invalid VAPID configuration";
+      console.error(`[TASKER WebPush Config Error] ${msg}`);
+      return false;
+    }
   }
   return true;
 }

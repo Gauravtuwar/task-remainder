@@ -396,6 +396,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
       token_hash TEXT NOT NULL UNIQUE,
       remember_me BOOLEAN NOT NULL DEFAULT false,
       expires_at TEXT NOT NULL,
+      last_activity_at TEXT,
       user_agent TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
@@ -575,6 +576,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
     ALTER TABLE profiles ADD COLUMN IF NOT EXISTS referral_code TEXT;
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS weekly_report_enabled BOOLEAN NOT NULL DEFAULT true;
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS weekly_report_day INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_activity_at TEXT;
 
     CREATE INDEX IF NOT EXISTS idx_tasks_user_date ON tasks(user_id, scheduled_date);
     CREATE INDEX IF NOT EXISTS idx_tasks_user_status ON tasks(user_id, status);
@@ -585,6 +587,8 @@ async function initPgSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_notes_user_date ON daily_notes(user_id, note_date);
     CREATE INDEX IF NOT EXISTS idx_routines_user_period ON daily_routines(user_id, period);
     CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_oauth_states_expires ON oauth_states(expires_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_referral_code ON profiles(referral_code) WHERE referral_code IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_gem_tx_user ON gem_transactions(user_id, created_at);

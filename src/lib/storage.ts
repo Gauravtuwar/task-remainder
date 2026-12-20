@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
@@ -15,6 +14,15 @@ export const ALLOWED_ATTACHMENT_EXTS = new Set([
   ".md",
 ]);
 
+export class StorageConfigError extends Error {
+  constructor(
+    message = "Cloud attachment storage is not configured. Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in environment settings.",
+  ) {
+    super(message);
+    this.name = "StorageConfigError";
+  }
+}
+
 const EXT_CONTENT_TYPE_MAP: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -27,17 +35,27 @@ const EXT_CONTENT_TYPE_MAP: Record<string, string> = {
 
 function cleanEnv(raw: string | undefined): string {
   if (!raw) return "";
-  const t = raw.trim();
+  const t = raw.replace(/[\uFEFF\u200B\r\n]/g, "").trim();
   if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
     return t.slice(1, -1).trim();
   }
   return t;
 }
 
+export function isHostedServerless(): boolean {
+  return process.env.VERCEL === "1" || process.env.VERCEL_ENV === "production";
+}
+
 export function isSupabaseStorageConfigured(): boolean {
   const url = cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL);
   const serviceKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
-  return Boolean(url && serviceKey && url.startsWith("http"));
+  return Boolean(url && serviceKey && /^https?:\/\//i.test(url));
+}
+
+export function getAttachmentStorageMode(): "supabase" | "local" | "unconfigured" {
+  if (isSupabaseStorageConfigured()) return "supabase";
+  if (isHostedServerless()) return "unconfigured";
+  return "local";
 }
 
 let bucketReady = false;
@@ -73,10 +91,14 @@ export function getContentTypeForExtension(ext: string): string {
 }
 
 function getLocalUploadDir(userId: string): string {
-  const baseDir = process.env.VERCEL
-    ? path.join(os.tmpdir(), "tasker-uploads")
-    : path.join(process.cwd(), "data", "uploads");
-  return path.join(baseDir, userId);
+  if (isHostedServerless()) {
+    // Ephemeral /tmp storage must NEVER be used in hosted serverless production
+    throw new StorageConfigError();
+  }
+  const baseDir =
+    cleanEnv(process.env.SEASONA_UPLOAD_DIR) ||
+    path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "uploads");
+  return path.join(/*turbopackIgnore: true*/ baseDir, userId);
 }
 
 export async function saveUserAttachment(params: {
@@ -104,10 +126,13 @@ export async function saveUserAttachment(params: {
   }
 
   const uploadDir = getLocalUploadDir(params.userId);
-  if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir, { recursive: true });
+  if (!fs.existsSync(/*turbopackIgnore: true*/ uploadDir)) {
+    fs.mkdirSync(/*turbopackIgnore: true*/ uploadDir, { recursive: true });
   }
-  fs.writeFileSync(path.join(uploadDir, safeName), params.buffer);
+  fs.writeFileSync(
+    /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ uploadDir, safeName),
+    params.buffer,
+  );
   return { provider: "local" };
 }
 
@@ -143,16 +168,41 @@ export async function readUserAttachment(params: {
         safeName,
       };
     }
+    return null;
   }
 
-  const localPath = path.join(getLocalUploadDir(params.userId), safeName);
-  if (!fs.existsSync(localPath)) {
+  const localPath = path.join(
+    /*turbopackIgnore: true*/ getLocalUploadDir(params.userId),
+    safeName,
+  );
+  if (!fs.existsSync(/*turbopackIgnore: true*/ localPath)) {
     return null;
   }
 
   return {
-    buffer: fs.readFileSync(localPath),
+    buffer: fs.readFileSync(/*turbopackIgnore: true*/ localPath),
     contentType: getContentTypeForExtension(ext),
     safeName,
   };
+}
+
+export async function deleteAllUserAttachments(userId: string): Promise<void> {
+  const supabase = getStorageAdminClient();
+  if (supabase) {
+    const { data: files } = await supabase.storage.from(ATTACHMENT_BUCKET).list(userId, {
+      limit: 1000,
+    });
+    if (files && files.length > 0) {
+      const paths = files.map((f) => `${userId}/${f.name}`);
+      await supabase.storage.from(ATTACHMENT_BUCKET).remove(paths);
+    }
+    return;
+  }
+
+  if (!isHostedServerless()) {
+    const userDir = getLocalUploadDir(userId);
+    if (fs.existsSync(/*turbopackIgnore: true*/ userDir)) {
+      fs.rmSync(/*turbopackIgnore: true*/ userDir, { recursive: true, force: true });
+    }
+  }
 }

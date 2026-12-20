@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { setSessionCookie } from "@/lib/auth";
 import { jsonError } from "@/lib/api-helpers";
-import { createSessionRecord, findUserByEmail } from "@/lib/db/repository";
+import { createSessionRecord, findUserByEmail, MaxActiveDevicesError } from "@/lib/db/repository";
 import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { verifyPassword, verifySameOriginRequest } from "@/lib/security";
 import { loginSchema } from "@/lib/validation";
@@ -72,6 +72,12 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
+    if (err instanceof MaxActiveDevicesError) {
+      return jsonError(err.message, 403, {
+        code: "MAX_ACTIVE_DEVICES",
+        maxDevices: 4,
+      });
+    }
     const msg = err instanceof Error ? err.message : "Database error";
     console.error(`[TASKER Login Error] ${msg}`);
     return jsonError("Unable to complete sign-in right now. Please try again.", 500);

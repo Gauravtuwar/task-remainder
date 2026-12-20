@@ -52,7 +52,17 @@ export function SeasonalBackdrop({
       angle: Math.random() * Math.PI * 2,
     }));
 
-    const render = () => {
+    let lastFrame = 0;
+    const render = (now: number) => {
+      if (document.hidden) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
+      if (now - lastFrame < 33) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
+      lastFrame = now;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       if (season === "summer") {

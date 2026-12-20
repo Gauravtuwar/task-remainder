@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Bell,
   CalendarClock,
@@ -18,9 +19,16 @@ import {
 import type { TaskRecord } from "@/types/seasona";
 import { formatReadableDate, formatTimeDisplay, isTaskOverdue } from "@/lib/dates";
 import { describeRecurrence } from "@/lib/recurrence";
-import { DigitalActivityPanel } from "./DigitalActivityPanel";
-import { RescheduleModal } from "./RescheduleModal";
 import { useSeasona } from "./SeasonaProvider";
+
+const DigitalActivityPanel = dynamic(
+  () => import("./DigitalActivityPanel").then((m) => m.DigitalActivityPanel),
+  { ssr: false },
+);
+const RescheduleModal = dynamic(
+  () => import("./RescheduleModal").then((m) => m.RescheduleModal),
+  { ssr: false },
+);
 
 const PRIORITY_STYLES: Record<string, { bg: string; text: string; label: string }> = {
   low: { bg: "#eef2f6", text: "#475569", label: "Low" },
@@ -143,24 +151,25 @@ export function TaskCard({
         opacity: skipped ? 0.7 : 1,
       }}
     >
-      <div className="flex items-start gap-3.5">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => toggleComplete(false)}
-          aria-pressed={completed}
-          aria-label={completed ? `Undo completion of ${task.title}` : `Mark ${task.title} complete`}
-          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-transform active:scale-95"
-          style={{
-            borderColor: completed ? "var(--accent)" : "var(--border-strong)",
-            backgroundColor: completed ? "var(--accent)" : "transparent",
-            color: "var(--accent-contrast)",
-          }}
-        >
-          {completed && <Check className="h-4 w-4" aria-hidden="true" />}
-        </button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-3.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => toggleComplete(false)}
+            aria-pressed={completed}
+            aria-label={completed ? `Undo completion of ${task.title}` : `Mark ${task.title} complete`}
+            className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-transform active:scale-95"
+            style={{
+              borderColor: completed ? "var(--accent)" : "var(--border-strong)",
+              backgroundColor: completed ? "var(--accent)" : "transparent",
+              color: "var(--accent-contrast)",
+            }}
+          >
+            {completed && <Check className="h-4 w-4" aria-hidden="true" />}
+          </button>
 
-        <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3
               className={`text-base font-semibold leading-snug ${
@@ -275,8 +284,9 @@ export function TaskCard({
             )}
           </div>
         </div>
+        </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5 pl-10 sm:shrink-0 sm:pl-0">
           {!completed && (task.activityType || task.verificationMethod === "activity_timer") && (
             <button
               type="button"
