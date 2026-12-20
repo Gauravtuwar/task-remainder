@@ -1830,4 +1830,224 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
       expect(fs.existsSync(path.join(rootDir, "public/sounds", wav))).toBe(true);
     }
   });
+
+  it("reads uploaded alarm audio formats with user isolation, never falls back to default on missing custom audio, and persists per-alarm URLs across snooze", async () => {
+    const {
+      applyAlarmAction,
+      createAlarm,
+      getAlarmById,
+      processDueAlarms,
+    } = await import("../src/lib/db/alarms-repo");
+    const { alarmCreateSchema } = await import("../src/lib/validation");
+    const { resolveRingtoneUrl, alarmAudioPlayer } = await import("../src/lib/alarm-audio");
+
+    // 1. All supported uploaded alarm audio formats must be readable by owner & isolated from other users
+    const ownerId = `audio-owner-${Date.now()}`;
+    const otherId = `audio-other-${Date.now()}`;
+    const formats: Array<[string, string]> = [
+      ["ringtone-a.mp3", "audio/mpeg"],
+      ["ringtone-b.wav", "audio/wav"],
+      ["ringtone-c.m4a", "audio/mp4"],
+      ["ringtone-d.aac", "audio/aac"],
+      ["ringtone-e.ogg", "audio/ogg"],
+    ];
+
+    try {
+      for (const [fname, expectedMime] of formats) {
+        const bytes = Buffer.from(`fake-audio-${fname}`);
+        await saveUserAttachment({
+          userId: ownerId,
+          storedName: fname,
+          buffer: bytes,
+          contentType: expectedMime,
+        });
+
+        const read = await readUserAttachment({ userId: ownerId, fileName: fname });
+        expect(read).not.toBeNull();
+        expect(read?.contentType).toBe(expectedMime);
+        expect(read?.buffer.toString("utf8")).toBe(`fake-audio-${fname}`);
+        expect(await readUserAttachment({ userId: otherId, fileName: fname })).toBeNull();
+      }
+    } finally {
+      const dir = path.join(process.cwd(), "data", "uploads", ownerId);
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    // 2. Custom ringtone resolution & validation must NEVER silently substitute bell-tower.wav
+    expect(resolveRingtoneUrl("custom", null)).toBeNull();
+    expect(resolveRingtoneUrl("custom", "javascript:alert(1)")).toBeNull();
+    expect(resolveRingtoneUrl("custom", "/api/attachments/ringtone-a.mp3")).toBe(
+      "/api/attachments/ringtone-a.mp3",
+    );
+
+    const missingUrlCreate = alarmCreateSchema.safeParse({
+      title: "Invalid Custom",
+      alarmTime: "07:00",
+      repeatType: "daily",
+      ringtone: "custom",
+    });
+    expect(missingUrlCreate.success).toBe(false);
+
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const origAudio = (globalThis as { Audio?: unknown }).Audio;
+    const origFetch = globalThis.fetch;
+
+    try {
+      const createdAudios: Array<{
+        src: string;
+        loop: boolean;
+        paused: boolean;
+        onended: (() => void) | null;
+        onerror: (() => void) | null;
+        play: () => Promise<void>;
+        pause: () => void;
+        removeAttribute: (name: string) => void;
+        load: () => void;
+      }> = [];
+
+      let nextPlayMode: "ok" | "autoplay" | "not_found" = "ok";
+      (globalThis as { window?: unknown }).window = {};
+      (globalThis as { Audio?: unknown }).Audio = class MockAudio {
+        src = "";
+        loop = false;
+        volume = 1;
+        preload = "auto";
+        currentTime = 0;
+        paused = true;
+        onended: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor() {
+          createdAudios.push(this);
+        }
+        async play() {
+          if (nextPlayMode === "autoplay") {
+            const err = new Error("Autoplay blocked");
+            err.name = "NotAllowedError";
+            throw err;
+          }
+          if (nextPlayMode === "not_found") {
+            const err = new Error("Failed to load because no supported source was found.");
+            err.name = "NotSupportedError";
+            throw err;
+          }
+          this.paused = false;
+        }
+        pause() {
+          this.paused = true;
+        }
+        removeAttribute(name: string) {
+          if (name === "src") this.src = "";
+        }
+        load() {}
+      };
+      globalThis.fetch = (async () =>
+        new Response(null, { status: 404 })) as typeof fetch;
+
+      // 2a. Missing custom URL -> no default fallback
+      const missingUrlPlay = await alarmAudioPlayer.play({
+        ringtone: "custom",
+        customRingtoneUrl: null,
+      });
+      expect(missingUrlPlay.playing).toBe(false);
+      expect(missingUrlPlay.usingFallback).toBe(false);
+      expect(missingUrlPlay.errorMessage).toContain("No custom audio file");
+
+      // 2b. HTTP 404 custom audio -> reports error cleanly, NEVER plays /sounds/bell-tower.wav
+      nextPlayMode = "not_found";
+      const missingRemotePlay = await alarmAudioPlayer.play({
+        ringtone: "custom",
+        customRingtoneUrl: "/api/attachments/ringtone-missing.mp3",
+      });
+      expect(missingRemotePlay.playing).toBe(false);
+      expect(missingRemotePlay.usingFallback).toBe(false);
+      expect(missingRemotePlay.errorMessage).toContain("could not be found");
+      expect(createdAudios.some((a) => a.src.includes("bell-tower.wav"))).toBe(false);
+
+      // 2c. Browser autoplay block -> reports blockedByAutoplay cleanly
+      nextPlayMode = "autoplay";
+      const blockedPlay = await alarmAudioPlayer.play({
+        ringtone: "custom",
+        customRingtoneUrl: "/api/attachments/ringtone-a.mp3",
+      });
+      expect(blockedPlay.playing).toBe(false);
+      expect(blockedPlay.blockedByAutoplay).toBe(true);
+
+      // 2d. Valid uploaded custom audio -> plays exact custom URL & stop() cleans up
+      nextPlayMode = "ok";
+      const validPlay = await alarmAudioPlayer.play({
+        ringtone: "custom",
+        customRingtoneUrl: "/api/attachments/ringtone-a.mp3",
+        loop: true,
+      });
+      expect(validPlay.playing).toBe(true);
+      expect(validPlay.usingFallback).toBe(false);
+      expect(createdAudios[createdAudios.length - 1]?.src).toBe("/api/attachments/ringtone-a.mp3");
+      alarmAudioPlayer.stop();
+      expect(createdAudios[createdAudios.length - 1]?.paused).toBe(true);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+      (globalThis as { Audio?: unknown }).Audio = origAudio;
+      globalThis.fetch = origFetch;
+    }
+
+    // 3. Two alarms with distinct uploaded audio tracks persist independently across snooze & re-trigger
+    const audioUser = await createUserAccount({
+      email: "custom.audio@tasker.test",
+      fullName: "Audio Tester",
+      passwordHash: hashPassword("TaskerAudio#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    const tBase = new Date("2026-12-20T09:00:00.000Z");
+    const alarm1 = await createAlarm(audioUser.id, {
+      title: "Morning Custom MP3",
+      alarmTime: "09:05",
+      alarmDate: "2026-12-20",
+      timezone: "UTC",
+      repeatType: "once",
+      ringtone: "custom",
+      customRingtoneUrl: "/api/attachments/ringtone-a.mp3",
+      customRingtoneName: "song-a.mp3",
+      now: tBase,
+    });
+    const alarm2 = await createAlarm(audioUser.id, {
+      title: "Evening Custom WAV",
+      alarmTime: "09:10",
+      alarmDate: "2026-12-20",
+      timezone: "UTC",
+      repeatType: "once",
+      ringtone: "custom",
+      customRingtoneUrl: "/api/attachments/ringtone-b.wav",
+      customRingtoneName: "chime-b.wav",
+      now: tBase,
+    });
+
+    expect((await getAlarmById(audioUser.id, alarm1.id))?.customRingtoneUrl).toBe(
+      "/api/attachments/ringtone-a.mp3",
+    );
+    expect((await getAlarmById(audioUser.id, alarm2.id))?.customRingtoneUrl).toBe(
+      "/api/attachments/ringtone-b.wav",
+    );
+
+    const due1 = await processDueAlarms(new Date("2026-12-20T09:05:10.000Z"), audioUser.id);
+    expect(due1[0].alarm.customRingtoneUrl).toBe("/api/attachments/ringtone-a.mp3");
+
+    const snoozed1 = await applyAlarmAction(audioUser.id, alarm1.id, "snooze_5", {
+      occurrenceKey: due1[0].alarm.lastFiredOccurrenceKey!,
+      now: new Date("2026-12-20T09:05:20.000Z"),
+    });
+    expect(snoozed1?.customRingtoneUrl).toBe("/api/attachments/ringtone-a.mp3");
+
+    const reTriggered1 = await processDueAlarms(
+      new Date("2026-12-20T09:10:25.000Z"),
+      audioUser.id,
+    );
+    const alarm1DueAgain = reTriggered1.find((d) => d.alarm.id === alarm1.id);
+    const alarm2Due = reTriggered1.find((d) => d.alarm.id === alarm2.id);
+    expect(alarm1DueAgain?.alarm.customRingtoneUrl).toBe("/api/attachments/ringtone-a.mp3");
+    expect(alarm2Due?.alarm.customRingtoneUrl).toBe("/api/attachments/ringtone-b.wav");
+  });
 });

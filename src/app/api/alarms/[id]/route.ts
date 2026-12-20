@@ -27,6 +27,23 @@ export async function PATCH(
     return jsonError(parsed.error.issues[0]?.message || "Invalid alarm update.", 400);
   }
 
+  const existing = await getAlarmById(auth.user.id, id);
+  if (!existing) {
+    return jsonError("Alarm not found.", 404);
+  }
+
+  const nextRingtone = parsed.data.ringtone ?? existing.ringtone;
+  const nextCustomUrl =
+    parsed.data.customRingtoneUrl !== undefined
+      ? parsed.data.customRingtoneUrl
+      : existing.customRingtoneUrl;
+  if (nextRingtone === "custom" && !nextCustomUrl?.trim()) {
+    return jsonError(
+      "Upload an audio file (.mp3, .wav, .m4a, .aac, or .ogg) for Custom Uploaded Audio.",
+      400,
+    );
+  }
+
   const updated = await updateAlarmById(auth.user.id, id, parsed.data);
   if (!updated) {
     return jsonError("Alarm not found.", 404);

@@ -41,8 +41,10 @@ export function FullScreenAlarmModal({
     "ringing",
   );
   const [busy, setBusy] = useState(false);
+  const [isAudioLoading, setIsAudioLoading] = useState(true);
   const [audioMutedByPolicy, setAudioMutedByPolicy] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioErrorMessage, setAudioErrorMessage] = useState<string | null>(null);
   const [vibratingActive, setVibratingActive] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -76,11 +78,20 @@ export function FullScreenAlarmModal({
         ringtone: alarm.ringtone,
         customRingtoneUrl: alarm.customRingtoneUrl,
         loop: true,
+        onError: (msg) => {
+          if (!mounted) return;
+          setIsAudioLoading(false);
+          setIsPlayingAudio(false);
+          setAudioMutedByPolicy(false);
+          setAudioErrorMessage(msg);
+        },
       })
       .then((res) => {
         if (!mounted) return;
+        setIsAudioLoading(false);
         setIsPlayingAudio(res.playing);
         setAudioMutedByPolicy(res.blockedByAutoplay);
+        setAudioErrorMessage(res.errorMessage || null);
       });
 
     const vibStarted = startAlarmVibration(alarm.vibrationEnabled);
@@ -100,13 +111,24 @@ export function FullScreenAlarmModal({
   }, [alarm.id, alarm.ringtone, alarm.customRingtoneUrl, alarm.vibrationEnabled]);
 
   const handleManualUnmute = async () => {
+    setIsAudioLoading(true);
+    setAudioErrorMessage(null);
+    alarmAudioPlayer.unlock();
     const res = await alarmAudioPlayer.play({
       ringtone: alarm.ringtone,
       customRingtoneUrl: alarm.customRingtoneUrl,
       loop: true,
+      onError: (msg) => {
+        setIsAudioLoading(false);
+        setIsPlayingAudio(false);
+        setAudioMutedByPolicy(false);
+        setAudioErrorMessage(msg);
+      },
     });
+    setIsAudioLoading(false);
     setIsPlayingAudio(res.playing);
     setAudioMutedByPolicy(res.blockedByAutoplay);
+    setAudioErrorMessage(res.errorMessage || null);
   };
 
   const handleToggleFullscreen = async () => {
@@ -129,7 +151,9 @@ export function FullScreenAlarmModal({
     alarmAudioPlayer.stop();
     triggerSnoozeHaptic(alarm.vibrationEnabled);
     setVibratingActive(false);
+    setIsAudioLoading(false);
     setIsPlayingAudio(false);
+    setAudioMutedByPolicy(false);
     setModalStatus("snoozed");
     try {
       await onSnooze(minutes);
@@ -145,7 +169,9 @@ export function FullScreenAlarmModal({
     alarmAudioPlayer.stop();
     triggerDismissHaptic(alarm.vibrationEnabled);
     setVibratingActive(false);
+    setIsAudioLoading(false);
     setIsPlayingAudio(false);
+    setAudioMutedByPolicy(false);
     setModalStatus("dismissed");
     try {
       await onDismiss();
@@ -211,6 +237,20 @@ export function FullScreenAlarmModal({
               <Volume2 className="h-4 w-4" aria-hidden="true" />
               Tap to Play Sound
             </button>
+          ) : audioErrorMessage ? (
+            <button
+              type="button"
+              onClick={handleManualUnmute}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3 text-xs font-bold"
+              style={{
+                backgroundColor: "var(--badge-warn-bg)",
+                borderColor: "var(--danger)",
+                color: "var(--danger)",
+              }}
+            >
+              <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+              Audio Failed · Retry
+            </button>
           ) : (
             <span
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold"
@@ -221,7 +261,13 @@ export function FullScreenAlarmModal({
               ) : (
                 <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {isPlayingAudio ? "Ringtone Active" : "Sound Stopped"}
+              {isAudioLoading
+                ? "Loading Audio..."
+                : isPlayingAudio
+                  ? alarm.ringtone === "custom" && alarm.customRingtoneName
+                    ? `Playing: ${alarm.customRingtoneName}`
+                    : "Ringtone Active"
+                  : "Sound Stopped"}
             </span>
           )}
 
@@ -274,6 +320,56 @@ export function FullScreenAlarmModal({
           >
             {alarm.description}
           </p>
+        )}
+
+        {modalStatus === "ringing" && audioMutedByPolicy && (
+          <div
+            role="status"
+            className="mt-3 max-w-md rounded-xl border px-4 py-2.5 text-xs font-medium sm:text-sm"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--accent)",
+              color: "var(--text-primary)",
+            }}
+          >
+            Your browser paused automatic alarm audio.{" "}
+            <button
+              type="button"
+              onClick={handleManualUnmute}
+              className="font-extrabold underline"
+              style={{ color: "var(--accent)" }}
+            >
+              Tap here to enable &amp; play sound
+            </button>
+            .
+          </div>
+        )}
+
+        {modalStatus === "ringing" && !audioMutedByPolicy && audioErrorMessage && (
+          <div
+            role="alert"
+            className="mt-3 max-w-md rounded-xl border px-4 py-2.5 text-xs font-medium sm:text-sm"
+            style={{
+              backgroundColor: "var(--badge-warn-bg)",
+              borderColor: "var(--danger)",
+              color: "var(--danger)",
+            }}
+          >
+            <p>{audioErrorMessage}</p>
+            <button
+              type="button"
+              onClick={handleManualUnmute}
+              className="mt-1.5 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--danger)",
+                color: "var(--danger)",
+              }}
+            >
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry Uploaded Audio
+            </button>
+          </div>
         )}
 
         {alarm.associatedTaskId && alarm.associatedTaskTitle && (

@@ -185,26 +185,45 @@ function AlarmsPageInner() {
   };
 
   const handleAudioPreview = async () => {
+    alarmAudioPlayer.unlock();
     if (previewingSound) {
       alarmAudioPlayer.stop();
       setPreviewingSound(false);
       return;
     }
+    if (ringtone === "custom" && !customRingtoneUrl) {
+      const msg = "Please upload an audio file (.mp3, .wav, .m4a, .aac, or .ogg) first.";
+      setFormError(msg);
+      showToast(msg);
+      return;
+    }
+    setFormError(null);
     const res = await alarmAudioPlayer.play({
       ringtone,
       customRingtoneUrl,
       loop: false,
+      onEnded: () => setPreviewingSound(false),
+      onError: (msg) => {
+        setPreviewingSound(false);
+        setFormError(msg);
+        showToast(msg);
+      },
     });
     if (res.playing) {
       setPreviewingSound(true);
+    } else if (res.blockedByAutoplay) {
+      showToast("Tap Preview again to allow browser audio playback.");
     } else {
-      showToast("Unable to preview audio in this browser.");
+      const msg = res.errorMessage || "Unable to preview audio in this browser.";
+      setFormError(msg);
+      showToast(msg);
     }
   };
 
   const handleUploadCustomRingtone = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    alarmAudioPlayer.unlock();
     setUploadingAudio(true);
     setFormError(null);
     try {
@@ -226,6 +245,7 @@ function AlarmsPageInner() {
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : "Audio upload failed.");
     } finally {
+      e.target.value = "";
       setUploadingAudio(false);
     }
   };
@@ -233,6 +253,11 @@ function AlarmsPageInner() {
   const handleSaveAlarm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
+    alarmAudioPlayer.unlock();
+    if (ringtone === "custom" && !customRingtoneUrl) {
+      setFormError("Please upload an audio file (.mp3, .wav, .m4a, .aac, or .ogg) for your custom ringtone.");
+      return;
+    }
     setSaving(true);
     setFormError(null);
     alarmAudioPlayer.stop();
@@ -656,18 +681,23 @@ function AlarmsPageInner() {
                     style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface-soft)" }}
                   >
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    {uploadingAudio ? "Uploading..." : "Upload Audio (.mp3/.wav)"}
+                    {uploadingAudio ? "Uploading..." : "Upload Audio (.mp3/.wav/.m4a)"}
                     <input
                       type="file"
-                      accept=".mp3,.wav,.ogg,.m4a,audio/*"
+                      accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*"
                       disabled={uploadingAudio}
                       onChange={handleUploadCustomRingtone}
                       className="sr-only"
                     />
                   </label>
                 </div>
+                {ringtone === "custom" && customRingtoneName && customRingtoneUrl && (
+                  <p className="mt-1.5 text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                    Selected custom audio: {customRingtoneName}
+                  </p>
+                )}
                 <p className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Uses TASKER&apos;s built-in carillon Bell Tower chime by default (never relies on embedded YouTube). Upload your own legally authorized `.mp3` / `.wav` file if you wish to use a custom audio track.
+                  Uses TASKER&apos;s built-in carillon Bell Tower chime by default (never relies on embedded YouTube). Upload your own `.mp3`, `.wav`, `.m4a`, `.aac`, or `.ogg` track if you wish to use custom audio.
                 </p>
               </div>
 

@@ -23,7 +23,12 @@ export class StorageConfigError extends Error {
   }
 }
 
-export const ALLOWED_RINGTONE_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a"]);
+export const ALLOWED_RINGTONE_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a", ".aac"]);
+
+const ALLOWED_READABLE_EXTS = new Set([
+  ...ALLOWED_ATTACHMENT_EXTS,
+  ...ALLOWED_RINGTONE_EXTS,
+]);
 
 const EXT_CONTENT_TYPE_MAP: Record<string, string> = {
   ".png": "image/png",
@@ -37,6 +42,7 @@ const EXT_CONTENT_TYPE_MAP: Record<string, string> = {
   ".wav": "audio/wav",
   ".ogg": "audio/ogg",
   ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
 };
 
 function cleanEnv(raw: string | undefined): string {
@@ -156,10 +162,11 @@ export async function readUserAttachment(params: {
   }
   const safeName = path.basename(params.fileName);
   const ext = path.extname(safeName).toLowerCase();
-  if (!safeName || safeName !== params.fileName || !ALLOWED_ATTACHMENT_EXTS.has(ext)) {
+  if (!safeName || safeName !== params.fileName || !ALLOWED_READABLE_EXTS.has(ext)) {
     return null;
   }
 
+  const canonicalContentType = getContentTypeForExtension(ext);
   const supabase = getStorageAdminClient();
   if (supabase) {
     const objectPath = `${params.userId}/${safeName}`;
@@ -168,9 +175,14 @@ export async function readUserAttachment(params: {
       .download(objectPath);
     if (!error && data) {
       const arrayBuf = await data.arrayBuffer();
+      const mime = ALLOWED_RINGTONE_EXTS.has(ext)
+        ? canonicalContentType
+        : data.type && data.type !== "application/octet-stream"
+          ? data.type
+          : canonicalContentType;
       return {
         buffer: Buffer.from(arrayBuf),
-        contentType: data.type || getContentTypeForExtension(ext),
+        contentType: mime,
         safeName,
       };
     }

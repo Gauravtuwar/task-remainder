@@ -390,6 +390,23 @@ export function SeasonaProvider({
     }
 
     setRingingAlarm({ alarm, previewOnly: false, occurrenceKey: occKey });
+    if (
+      typeof window !== "undefined" &&
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted" &&
+      typeof document !== "undefined" &&
+      document.hidden
+    ) {
+      try {
+        new Notification(`TASKER Alarm: ${alarm.title}`, {
+          body: alarm.description || `Scheduled for ${alarm.alarmTime}`,
+          tag: `tasker-alarm-${alarm.id}-${occKey}`,
+          requireInteraction: true,
+        });
+      } catch {
+        // Notification API may be restricted in some browsers/PWAs
+      }
+    }
     try {
       await fetch(`/api/alarms/${encodeURIComponent(alarm.id)}/action`, {
         method: "POST",
@@ -542,6 +559,7 @@ export function SeasonaProvider({
       {children}
       {ringingAlarm && (
         <FullScreenAlarmModal
+          key={`${ringingAlarm.alarm.id}-${ringingAlarm.occurrenceKey}`}
           alarm={ringingAlarm.alarm}
           reducedMotion={Boolean(user?.preferences.reducedMotion)}
           onSnooze={async (minutes) => {

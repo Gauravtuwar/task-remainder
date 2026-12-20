@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
 import {
   ALLOWED_RINGTONE_EXTS,
+  getContentTypeForExtension,
   MAX_ATTACHMENT_BYTES,
   saveUserAttachment,
   StorageConfigError,
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
 
   const file = formData.get("file");
   if (!(file instanceof File)) {
-    return jsonError("Please choose an audio file (.mp3, .wav, .ogg, .m4a).", 400);
+    return jsonError("Please choose an audio file (.mp3, .wav, .m4a, .aac, or .ogg).", 400);
   }
 
   if (file.size === 0 || file.size > MAX_ATTACHMENT_BYTES) {
@@ -31,25 +32,29 @@ export async function POST(request: Request) {
 
   const ext = path.extname(file.name).toLowerCase();
   if (!ALLOWED_RINGTONE_EXTS.has(ext)) {
-    return jsonError("Unsupported audio format. Please upload .mp3, .wav, .ogg, or .m4a.", 400);
+    return jsonError(
+      "Unsupported audio format. Please upload .mp3, .wav, .m4a, .aac, or .ogg.",
+      400,
+    );
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
   const storedName = `ringtone-${crypto.randomUUID()}${ext}`;
+  const canonicalType = getContentTypeForExtension(ext);
 
   try {
     await saveUserAttachment({
       userId: auth.user.id,
       storedName,
       buffer: bytes,
-      contentType: file.type || "audio/mpeg",
+      contentType: canonicalType,
     });
 
     return NextResponse.json({
       fileName: file.name,
       fileUrl: `/api/attachments/${encodeURIComponent(storedName)}`,
       fileSize: file.size,
-      fileType: file.type || "audio/mpeg",
+      fileType: canonicalType,
     });
   } catch (err) {
     if (err instanceof StorageConfigError) {

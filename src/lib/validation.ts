@@ -355,6 +355,13 @@ export const alarmCreateSchema = z
       message: "Select at least one weekday for a custom repeating alarm.",
       path: ["repeatDays"],
     },
+  )
+  .refine(
+    (d) => d.ringtone !== "custom" || Boolean(d.customRingtoneUrl?.trim()),
+    {
+      message: "Upload an audio file (.mp3, .wav, .m4a, .aac, or .ogg) for Custom Uploaded Audio.",
+      path: ["customRingtoneUrl"],
+    },
   );
 
 export const alarmPatchSchema = z
