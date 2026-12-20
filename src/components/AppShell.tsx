@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlarmClock,
   BarChart3,
   Bell,
   Calendar,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { href: "/notes", label: "Notes", icon: NotebookPen, easy: false },
   { href: "/insights", label: "Insights", icon: BarChart3, easy: false },
   { href: "/notifications", label: "Notifications", icon: Bell, easy: false },
+  { href: "/alarms", label: "Alarms", icon: AlarmClock, easy: true },
   { href: "/settings", label: "Settings", icon: Settings, easy: true },
 ];
 
@@ -169,7 +171,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Navigation Bar */}
         <header
-          className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3 py-3 sm:gap-3 sm:px-6"
+          className="sticky top-0 z-30 flex items-center justify-between gap-1.5 border-b px-2 py-2.5 sm:gap-3 sm:px-6 sm:py-3"
           style={{
             backgroundColor: "var(--bg-nav)",
             borderColor: "var(--border-subtle)",
@@ -181,12 +183,12 @@ export function AppShell({
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border sm:min-h-[44px] sm:min-w-[44px] lg:hidden"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border sm:min-h-[44px] sm:min-w-[44px] lg:hidden"
               style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface)" }}
             >
-              <Menu className="h-5 w-5" aria-hidden="true" />
+              <Menu className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
             </button>
-            <div className="min-w-0 lg:hidden">
+            <div className="shrink-0 lg:hidden">
               <SeasonaBrand href="/dashboard" compactOnMobile />
             </div>
             <div className="hidden sm:block">
@@ -194,7 +196,7 @@ export function AppShell({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2.5 md:gap-3">
             {/* Quick Seasonal Switcher */}
             <div className="relative">
               <button
@@ -202,7 +204,7 @@ export function AppShell({
                 onClick={() => setThemeMenuOpen((o) => !o)}
                 aria-expanded={themeMenuOpen}
                 aria-label="Change seasonal theme"
-                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold sm:min-h-[44px] sm:px-3"
+                className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold sm:min-h-[44px] sm:w-auto sm:min-w-[44px] sm:px-3 sm:py-2"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
@@ -273,14 +275,14 @@ export function AppShell({
                 onClick={() => setProfileMenuOpen((o) => !o)}
                 aria-expanded={profileMenuOpen}
                 aria-label="Open profile menu"
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-2 py-1.5 sm:min-h-[44px] sm:px-2.5"
+                className="inline-flex h-9 items-center gap-2 rounded-xl border px-1.5 sm:min-h-[44px] sm:px-2.5 sm:py-1.5"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
                 }}
               >
                 <span
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-[11px] font-bold sm:h-7 sm:w-7 sm:text-xs"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
                   {initials}

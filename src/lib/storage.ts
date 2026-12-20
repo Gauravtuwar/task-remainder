@@ -23,6 +23,8 @@ export class StorageConfigError extends Error {
   }
 }
 
+export const ALLOWED_RINGTONE_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a"]);
+
 const EXT_CONTENT_TYPE_MAP: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -31,6 +33,10 @@ const EXT_CONTENT_TYPE_MAP: Record<string, string> = {
   ".pdf": "application/pdf",
   ".txt": "text/plain; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".m4a": "audio/mp4",
 };
 
 function cleanEnv(raw: string | undefined): string {

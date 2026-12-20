@@ -429,3 +429,132 @@ export interface AuthenticatedSessionUser {
   profile: ProfileRecord;
   preferences: UserPreferencesRecord;
 }
+
+export type PlannerDurationSource =
+  | "user_provided"
+  | "user_time_window"
+  | "ai_estimated";
+
+export type PlannerUrgencyLevel =
+  | "overdue"
+  | "due_today"
+  | "upcoming"
+  | "flexible";
+
+export interface DailyPlanScheduleItem {
+  itemId: string;
+  kind: "task" | "break";
+  taskId: string | null;
+  title: string;
+  categoryName: string | null;
+  priority: TaskPriority | null;
+  difficulty: TaskDifficulty | null;
+  originalScheduledDate: string | null;
+  originalStartTime: string | null;
+  originalEndTime: string | null;
+  plannedStartTime: string;
+  plannedEndTime: string;
+  durationMinutes: number;
+  durationSource: PlannerDurationSource;
+  urgencyLevel: PlannerUrgencyLevel;
+  orderIndex: number;
+  accepted: boolean;
+  reason: string;
+  isTaskCompleted?: boolean;
+}
+
+export interface DailyPlanConflict {
+  conflictId: string;
+  taskAId: string;
+  taskATitle: string;
+  taskBId: string;
+  taskBTitle: string;
+  overlapWindow: string;
+  suggestion: string;
+}
+
+export interface DailyPlanPostponeSuggestion {
+  taskId: string;
+  title: string;
+  priority: TaskPriority;
+  scheduledDate: string;
+  recommendedDate: string;
+  estimatedMinutes: number;
+  durationSource: PlannerDurationSource;
+  reason: string;
+  accepted: boolean;
+}
+
+export interface DailyPlanRecommendations {
+  startFirstTaskId: string | null;
+  startFirstTitle: string | null;
+  urgentTaskIds: string[];
+  urgentSummary: string;
+  postponeSummary: string;
+  productivityTip: string;
+  realisticTargetCount: number;
+  totalEstimatedMinutes: number;
+  availableMinutes: number;
+}
+
+export interface DailyPlanProgress {
+  plannedTaskCount: number;
+  acceptedTaskCount: number;
+  completedPlannedCount: number;
+  completionPct: number;
+}
+
+export interface DailyPlanRecord {
+  id: string;
+  userId: string;
+  planDate: string;
+  availableStartTime: string;
+  availableEndTime: string;
+  status: "draft" | "accepted";
+  usedExternalAi: boolean;
+  items: DailyPlanScheduleItem[];
+  conflicts: DailyPlanConflict[];
+  postponeSuggestions: DailyPlanPostponeSuggestion[];
+  recommendations: DailyPlanRecommendations;
+  progress: DailyPlanProgress;
+  appliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AlarmRepeatType = "once" | "daily" | "weekdays" | "weekends" | "custom";
+export type AlarmRingtoneId =
+  | "default"
+  | "bell-tower"
+  | "rooster-morning"
+  | "crystal-chime"
+  | "gentle-breeze"
+  | "custom";
+export type AlarmActiveState = "idle" | "ringing" | "snoozed" | "dismissed";
+
+export interface AlarmRecord {
+  id: string;
+  userId: string;
+  title: string;
+  description: string;
+  alarmTime: string; // HH:mm
+  alarmDate: string | null; // YYYY-MM-DD for one-time alarms
+  timezone: string;
+  repeatType: AlarmRepeatType;
+  repeatDays: number[]; // 0=Sun..6=Sat
+  ringtone: AlarmRingtoneId;
+  customRingtoneUrl: string | null;
+  customRingtoneName: string | null;
+  vibrationEnabled: boolean;
+  isEnabled: boolean;
+  associatedTaskId: string | null;
+  associatedTaskTitle?: string | null;
+  nextTriggerAt: string | null;
+  snoozedUntil: string | null;
+  lastFiredOccurrenceKey: string | null;
+  lastDismissedOccurrenceKey: string | null;
+  activeState: AlarmActiveState;
+  effectiveTriggerAt: string | null; // snoozedUntil || nextTriggerAt
+  createdAt: string;
+  updatedAt: string;
+}

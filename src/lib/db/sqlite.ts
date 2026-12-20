@@ -450,6 +450,46 @@ function initSchema(db: DatabaseSync): void {
       reset_at BIGINT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS daily_plans (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      plan_date TEXT NOT NULL,
+      available_start_time TEXT NOT NULL,
+      available_end_time TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      used_external_ai INTEGER NOT NULL DEFAULT 0,
+      plan_json TEXT NOT NULL,
+      applied_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, plan_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS alarms (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      alarm_time TEXT NOT NULL,
+      alarm_date TEXT,
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      repeat_type TEXT NOT NULL DEFAULT 'once',
+      repeat_days TEXT NOT NULL DEFAULT '[]',
+      ringtone TEXT NOT NULL DEFAULT 'default',
+      custom_ringtone_url TEXT,
+      custom_ringtone_name TEXT,
+      vibration_enabled INTEGER NOT NULL DEFAULT 1,
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      associated_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+      next_trigger_at TEXT,
+      snoozed_until TEXT,
+      last_fired_occurrence_key TEXT,
+      last_dismissed_occurrence_key TEXT,
+      active_state TEXT NOT NULL DEFAULT 'idle',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_gem_tx_user ON gem_transactions(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_activity_user ON digital_activity_sessions(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_members_user ON friend_group_members(user_id, group_id);
@@ -457,6 +497,10 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+    CREATE INDEX IF NOT EXISTS idx_daily_plans_user_date ON daily_plans(user_id, plan_date);
+    CREATE INDEX IF NOT EXISTS idx_alarms_user_next ON alarms(user_id, is_enabled, next_trigger_at);
+    CREATE INDEX IF NOT EXISTS idx_alarms_due ON alarms(is_enabled, next_trigger_at);
+    CREATE INDEX IF NOT EXISTS idx_alarms_snooze ON alarms(is_enabled, snoozed_until);
   `);
 
   ensureColumn(db, "tasks", "difficulty", "TEXT NOT NULL DEFAULT 'easy'");

@@ -1,0 +1,906 @@
+"use client";
+
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  AlarmClock,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  Edit3,
+  ExternalLink,
+  Music,
+  Play,
+  Plus,
+  Square,
+  Trash2,
+  Upload,
+  Vibrate,
+} from "lucide-react";
+import type {
+  AlarmRecord,
+  AlarmRepeatType,
+  AlarmRingtoneId,
+  TaskRecord,
+} from "@/types/seasona";
+import { AppShell } from "@/components/AppShell";
+import { useSeasona } from "@/components/SeasonaProvider";
+import { ALARM_RINGTONES, alarmAudioPlayer } from "@/lib/alarm-audio";
+import {
+  describeAlarmRepeat,
+  format12HourParts,
+  formatAlarmCountdown,
+  to24HourTime,
+  WEEKDAY_LABELS,
+} from "@/lib/alarms";
+import { getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
+import { isVibrationSupported } from "@/lib/haptics";
+import { readResponseJson } from "@/lib/http";
+
+function AlarmsPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, capabilities, showToast, triggerAlarmPreview } = useSeasona();
+
+  const tz = resolveDeviceTimeZone(user?.profile.timezone);
+  const today = getTodayDateString(tz);
+
+  const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
+  const [nextAlarm, setNextAlarm] = useState<AlarmRecord | null>(null);
+  const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [nowTick, setNowTick] = useState(() => new Date());
+
+  // Form modal/card state
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingAlarm, setEditingAlarm] = useState<AlarmRecord | null>(null);
+  const [title, setTitle] = useState("Morning Wake-Up");
+  const [description, setDescription] = useState("");
+  const [hour12, setHour12] = useState(7);
+  const [minute, setMinute] = useState(0);
+  const [period, setPeriod] = useState<"AM" | "PM">("AM");
+  const [alarmDate, setAlarmDate] = useState(today);
+  const [repeatType, setRepeatType] = useState<AlarmRepeatType>("daily");
+  const [repeatDays, setRepeatDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [ringtone, setRingtone] = useState<AlarmRingtoneId>("default");
+  const [customRingtoneUrl, setCustomRingtoneUrl] = useState<string | null>(null);
+  const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
+  const [vibrationEnabled, setVibrationEnabled] = useState(true);
+  const [associatedTaskId, setAssociatedTaskId] = useState<string>("");
+
+  const [saving, setSaving] = useState(false);
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [previewingSound, setPreviewingSound] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [notifPerm, setNotifPerm] = useState<string>("default");
+  const vibSupported = isVibrationSupported();
+  const deepLinkedHandledRef = useRef<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [alarmsRes, tasksRes] = await Promise.all([
+        fetch("/api/alarms", { cache: "no-store" }),
+        fetch("/api/tasks?filter=pending", { cache: "no-store" }),
+      ]);
+      if (alarmsRes.status === 401 || tasksRes.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (alarmsRes.ok) {
+        const d = await readResponseJson<{
+          alarms?: AlarmRecord[];
+          nextAlarm?: AlarmRecord | null;
+        }>(alarmsRes);
+        if (d) {
+          setAlarms(d.alarms || []);
+          setNextAlarm(d.nextAlarm || null);
+        }
+      }
+      if (tasksRes.ok) {
+        const td = await readResponseJson<{ tasks?: TaskRecord[] }>(tasksRes);
+        if (td?.tasks) {
+          setTasks(td.tasks);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const init = setTimeout(() => {
+      if (typeof Notification !== "undefined") {
+        setNotifPerm(Notification.permission);
+      }
+      void loadData();
+    }, 0);
+    const tick = setInterval(() => setNowTick(new Date()), 30_000);
+    const onUpdated = () => {
+      void loadData();
+    };
+    window.addEventListener("tasker:alarms-updated", onUpdated);
+    return () => {
+      clearTimeout(init);
+      clearInterval(tick);
+      window.removeEventListener("tasker:alarms-updated", onUpdated);
+      alarmAudioPlayer.stop();
+    };
+  }, [loadData]);
+
+  // Handle ?ring=<alarmId> deep link from Web Push notification click
+  useEffect(() => {
+    const ringId = searchParams.get("ring");
+    if (!ringId || deepLinkedHandledRef.current === ringId || alarms.length === 0) return;
+    const target = alarms.find((a) => a.id === ringId);
+    if (target) {
+      deepLinkedHandledRef.current = ringId;
+      triggerAlarmPreview(target);
+    }
+  }, [searchParams, alarms, triggerAlarmPreview]);
+
+  const openCreateForm = () => {
+    setEditingAlarm(null);
+    setTitle("Morning Wake-Up");
+    setDescription("");
+    setHour12(7);
+    setMinute(0);
+    setPeriod("AM");
+    setAlarmDate(today);
+    setRepeatType("daily");
+    setRepeatDays([1, 2, 3, 4, 5]);
+    setRingtone("default");
+    setCustomRingtoneUrl(null);
+    setCustomRingtoneName(null);
+    setVibrationEnabled(true);
+    setAssociatedTaskId("");
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEditForm = (alarm: AlarmRecord) => {
+    const parts = format12HourParts(alarm.alarmTime);
+    setEditingAlarm(alarm);
+    setTitle(alarm.title);
+    setDescription(alarm.description);
+    setHour12(parts.hour12);
+    setMinute(parts.minute);
+    setPeriod(parts.period);
+    setAlarmDate(alarm.alarmDate || today);
+    setRepeatType(alarm.repeatType);
+    setRepeatDays(alarm.repeatDays.length > 0 ? alarm.repeatDays : [1, 2, 3, 4, 5]);
+    setRingtone(alarm.ringtone);
+    setCustomRingtoneUrl(alarm.customRingtoneUrl);
+    setCustomRingtoneName(alarm.customRingtoneName);
+    setVibrationEnabled(alarm.vibrationEnabled);
+    setAssociatedTaskId(alarm.associatedTaskId || "");
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const handleToggleDay = (day: number) => {
+    setRepeatDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    );
+  };
+
+  const handleAudioPreview = async () => {
+    if (previewingSound) {
+      alarmAudioPlayer.stop();
+      setPreviewingSound(false);
+      return;
+    }
+    const res = await alarmAudioPlayer.play({
+      ringtone,
+      customRingtoneUrl,
+      loop: false,
+    });
+    if (res.playing) {
+      setPreviewingSound(true);
+    } else {
+      showToast("Unable to preview audio in this browser.");
+    }
+  };
+
+  const handleUploadCustomRingtone = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAudio(true);
+    setFormError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/alarms/ringtone", { method: "POST", body: fd });
+      const data = await readResponseJson<{
+        fileName?: string;
+        fileUrl?: string;
+        error?: string;
+      }>(res);
+      if (!res.ok || !data?.fileUrl) {
+        throw new Error(data?.error || "Could not upload ringtone audio.");
+      }
+      setCustomRingtoneUrl(data.fileUrl);
+      setCustomRingtoneName(data.fileName || file.name);
+      setRingtone("custom");
+      showToast("Custom ringtone uploaded cleanly.");
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : "Audio upload failed.");
+    } finally {
+      setUploadingAudio(false);
+    }
+  };
+
+  const handleSaveAlarm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setFormError(null);
+    alarmAudioPlayer.stop();
+    setPreviewingSound(false);
+
+    const alarmTime = to24HourTime(hour12, minute, period);
+    const payload = {
+      title: title.trim(),
+      description: description.trim(),
+      alarmTime,
+      alarmDate: repeatType === "once" ? alarmDate || today : null,
+      timezone: tz,
+      repeatType,
+      repeatDays: repeatType === "custom" ? repeatDays : [],
+      ringtone,
+      customRingtoneUrl: ringtone === "custom" ? customRingtoneUrl : customRingtoneUrl,
+      customRingtoneName,
+      vibrationEnabled,
+      associatedTaskId: associatedTaskId || null,
+    };
+
+    try {
+      const url = editingAlarm
+        ? `/api/alarms/${encodeURIComponent(editingAlarm.id)}`
+        : "/api/alarms";
+      const method = editingAlarm ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await readResponseJson<{ alarm?: AlarmRecord; error?: string }>(res);
+      if (!res.ok) {
+        throw new Error(data?.error || `Failed to save alarm (${res.status}).`);
+      }
+      setFormOpen(false);
+      setEditingAlarm(null);
+      showToast(editingAlarm ? "Alarm updated." : "Alarm scheduled.");
+      await loadData();
+      window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : "Could not save alarm.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleEnabled = async (alarm: AlarmRecord) => {
+    const res = await fetch(`/api/alarms/${encodeURIComponent(alarm.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isEnabled: !alarm.isEnabled }),
+    });
+    if (res.ok) {
+      showToast(alarm.isEnabled ? "Alarm paused." : "Alarm enabled.");
+      await loadData();
+      window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
+    }
+  };
+
+  const handleDeleteAlarm = async (alarmId: string) => {
+    const res = await fetch(`/api/alarms/${encodeURIComponent(alarmId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      showToast("Alarm deleted.");
+      await loadData();
+      window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
+    }
+  };
+
+  const handleRequestNotifications = async () => {
+    if (typeof Notification === "undefined") {
+      showToast("Browser notifications are unavailable here.");
+      return;
+    }
+    const p = await Notification.requestPermission();
+    setNotifPerm(p);
+    showToast(p === "granted" ? "Background notifications allowed!" : "Permission declined.");
+  };
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        {/* Page Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
+              <AlarmClock className="h-7 w-7 shrink-0" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              Alarms &amp; Wake-Up Reminders
+            </h1>
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              Full-screen wake-up alarms, playful animated bird alerts, ringtones, vibration, and task-linked reminders.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={openCreateForm}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm"
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New Alarm
+          </button>
+        </div>
+
+        {/* Next Alarm Countdown Banner */}
+        <section
+          aria-label="Next scheduled alarm"
+          className="rounded-3xl border p-5 sm:p-6"
+          style={{
+            background: "var(--hero-gradient)",
+            borderColor: "var(--border-subtle)",
+            boxShadow: "var(--shadow-card)",
+          }}
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
+                Next Upcoming Alarm
+              </p>
+              {nextAlarm ? (
+                <>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                    <span className="text-3xl font-extrabold tabular-nums sm:text-4xl">
+                      {format12HourParts(nextAlarm.alarmTime).display}
+                    </span>
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-xs font-bold"
+                      style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
+                    >
+                      {formatAlarmCountdown(nextAlarm.effectiveTriggerAt, nowTick)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm font-semibold">
+                    {nextAlarm.title} ·{" "}
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      {describeAlarmRepeat(
+                        nextAlarm.repeatType,
+                        nextAlarm.repeatDays,
+                        nextAlarm.alarmDate,
+                      )}
+                    </span>
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-base font-bold" style={{ color: "var(--text-secondary)" }}>
+                  No active alarms scheduled yet. Create an alarm below to get started.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {nextAlarm && (
+                <button
+                  type="button"
+                  onClick={() => triggerAlarmPreview(nextAlarm)}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-sm"
+                  style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
+                >
+                  <Play className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} aria-hidden="true" />
+                  Preview Full-Screen Alarm
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Create / Edit Alarm Form */}
+        {formOpen && (
+          <form
+            onSubmit={handleSaveAlarm}
+            aria-label={editingAlarm ? "Edit alarm form" : "Create alarm form"}
+            className="rounded-3xl border p-5 sm:p-6"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-strong)",
+              boxShadow: "var(--shadow-elevated)",
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-subtle)" }}>
+              <h2 className="text-lg font-extrabold">
+                {editingAlarm ? "Edit Alarm" : "Create New Alarm"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  alarmAudioPlayer.stop();
+                  setPreviewingSound(false);
+                  setFormOpen(false);
+                }}
+                className="rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                Cancel
+              </button>
+            </div>
+
+            {formError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
+              >
+                {formError}
+              </div>
+            )}
+
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {/* Time Picker (AM/PM) */}
+              <div>
+                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  Alarm Time (AM / PM)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Hour"
+                    value={hour12}
+                    onChange={(e) => setHour12(Number(e.target.value))}
+                    className="min-h-[44px] rounded-xl border px-3 text-base font-bold"
+                    style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                  >
+                    {[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((h) => (
+                      <option key={h} value={h}>
+                        {String(h).padStart(2, "0")}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-lg font-bold">:</span>
+                  <select
+                    aria-label="Minute"
+                    value={minute}
+                    onChange={(e) => setMinute(Number(e.target.value))}
+                    className="min-h-[44px] rounded-xl border px-3 text-base font-bold"
+                    style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                  >
+                    {Array.from({ length: 60 }, (_, m) => (
+                      <option key={m} value={m}>
+                        {String(m).padStart(2, "0")}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="inline-flex rounded-xl border p-0.5" style={{ borderColor: "var(--border-strong)" }}>
+                    {(["AM", "PM"] as const).map((mer) => (
+                      <button
+                        key={mer}
+                        type="button"
+                        onClick={() => setPeriod(mer)}
+                        className="min-h-[38px] rounded-lg px-3 text-xs font-bold"
+                        style={{
+                          backgroundColor: period === mer ? "var(--accent)" : "transparent",
+                          color: period === mer ? "var(--accent-contrast)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {mer}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Repeat Schedule */}
+              <div>
+                <label htmlFor="alarm-repeat" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  Repeat Schedule
+                </label>
+                <select
+                  id="alarm-repeat"
+                  value={repeatType}
+                  onChange={(e) => setRepeatType(e.target.value as AlarmRepeatType)}
+                  className="min-h-[44px] w-full rounded-xl border px-3 text-sm font-semibold"
+                  style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                >
+                  <option value="once">Once (Specific Date)</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekdays">Weekdays (Mon–Fri)</option>
+                  <option value="weekends">Weekends (Sat–Sun)</option>
+                  <option value="custom">Custom Days</option>
+                </select>
+              </div>
+
+              {repeatType === "once" && (
+                <div>
+                  <label htmlFor="alarm-date" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    Alarm Date
+                  </label>
+                  <input
+                    id="alarm-date"
+                    type="date"
+                    value={alarmDate}
+                    min={today}
+                    onChange={(e) => setAlarmDate(e.target.value)}
+                    className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+                    style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                  />
+                </div>
+              )}
+
+              {repeatType === "custom" && (
+                <div className="md:col-span-2">
+                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    Choose Repeat Days
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEEKDAY_LABELS.map((w) => {
+                      const active = repeatDays.includes(w.day);
+                      return (
+                        <button
+                          key={w.day}
+                          type="button"
+                          onClick={() => handleToggleDay(w.day)}
+                          className="min-h-[38px] min-w-[48px] rounded-xl border px-3 text-xs font-bold"
+                          style={{
+                            borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+                            backgroundColor: active ? "var(--accent)" : "var(--bg-surface-soft)",
+                            color: active ? "var(--accent-contrast)" : "var(--text-primary)",
+                          }}
+                        >
+                          {w.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Title & Description */}
+              <div>
+                <label htmlFor="alarm-title" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  Alarm Title
+                </label>
+                <input
+                  id="alarm-title"
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Wake up & hydrate"
+                  className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+                  style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="alarm-task-link" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  Link Existing Task (Optional)
+                </label>
+                <select
+                  id="alarm-task-link"
+                  value={associatedTaskId}
+                  onChange={(e) => setAssociatedTaskId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+                  style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                >
+                  <option value="">No linked task</option>
+                  {tasks.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title} ({t.scheduledDate})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="md:col-span-2">
+                <label htmlFor="alarm-desc" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  Notes / Wake-Up Message (Optional)
+                </label>
+                <input
+                  id="alarm-desc"
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Short encouraging reminder..."
+                  className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+                  style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                />
+              </div>
+
+              {/* Ringtone Picker & Custom Authorized Upload */}
+              <div className="md:col-span-2">
+                <label htmlFor="alarm-ringtone" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  Ringtone Sound
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    id="alarm-ringtone"
+                    value={ringtone}
+                    onChange={(e) => setRingtone(e.target.value as AlarmRingtoneId)}
+                    className="min-h-[44px] min-w-0 flex-1 rounded-xl border px-3 text-sm"
+                    style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                  >
+                    {ALARM_RINGTONES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                        {r.id === "custom" && customRingtoneName ? ` (${customRingtoneName})` : ""}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleAudioPreview}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--border-strong)" }}
+                  >
+                    {previewingSound ? (
+                      <>
+                        <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                        Preview
+                      </>
+                    )}
+                  </button>
+
+                  <label
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface-soft)" }}
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    {uploadingAudio ? "Uploading..." : "Upload Audio (.mp3/.wav)"}
+                    <input
+                      type="file"
+                      accept=".mp3,.wav,.ogg,.m4a,audio/*"
+                      disabled={uploadingAudio}
+                      onChange={handleUploadCustomRingtone}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <p className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Uses TASKER&apos;s built-in carillon Bell Tower chime by default (never relies on embedded YouTube). Upload your own legally authorized `.mp3` / `.wav` file if you wish to use a custom audio track.
+                </p>
+              </div>
+
+              {/* Vibration Option */}
+              <div className="md:col-span-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={vibrationEnabled}
+                    onChange={(e) => setVibrationEnabled(e.target.checked)}
+                    className="h-4 w-4 rounded"
+                    style={{ accentColor: "var(--accent)" }}
+                  />
+                  <Vibrate className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
+                  Enable gentle haptic vibration when ringing
+                </label>
+                <p className="mt-0.5 pl-6 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {vibSupported
+                    ? "Vibration API supported in this browser."
+                    : "Not supported in this browser/device (for example iOS Safari or desktop without vibration hardware)."}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm disabled:opacity-60"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                {saving ? "Saving..." : editingAlarm ? "Save Changes" : "Save Alarm"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Alarms List */}
+        <section aria-label="Configured alarms" className="space-y-3">
+          {loading ? (
+            <div
+              className="h-28 animate-pulse rounded-2xl border"
+              style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+            />
+          ) : alarms.length === 0 ? (
+            <div
+              className="rounded-2xl border p-8 text-center"
+              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              <AlarmClock className="mx-auto h-9 w-9" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              <h2 className="mt-3 text-base font-bold">No alarms created yet</h2>
+              <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+                Set a wake-up alarm or task-linked reminder with our animated morning rooster, custom sound, and snooze controls.
+              </p>
+            </div>
+          ) : (
+            alarms.map((alarm) => {
+              const parts = format12HourParts(alarm.alarmTime);
+              const toneLabel =
+                ALARM_RINGTONES.find((r) => r.id === alarm.ringtone)?.label || alarm.ringtone;
+              return (
+                <article
+                  key={alarm.id}
+                  className="flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between"
+                  style={{
+                    backgroundColor: alarm.isEnabled ? "var(--bg-surface)" : "var(--bg-surface-soft)",
+                    borderColor: "var(--border-subtle)",
+                    opacity: alarm.isEnabled ? 1 : 0.72,
+                    boxShadow: alarm.isEnabled ? "var(--shadow-card)" : "none",
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="text-2xl font-extrabold tabular-nums">
+                        {parts.display}
+                      </span>
+                      <span className="text-base font-bold">{alarm.title}</span>
+                      {alarm.activeState === "snoozed" && alarm.snoozedUntil && (
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[11px] font-bold"
+                          style={{ backgroundColor: "var(--badge-warn-bg)", color: "var(--badge-warn-text)" }}
+                        >
+                          Snoozed · {formatAlarmCountdown(alarm.snoozedUntil, nowTick)}
+                        </span>
+                      )}
+                    </div>
+
+                    {alarm.description && (
+                      <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                        {alarm.description}
+                      </p>
+                    )}
+
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                        {describeAlarmRepeat(alarm.repeatType, alarm.repeatDays, alarm.alarmDate)}
+                      </span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                        {alarm.ringtone === "custom" && alarm.customRingtoneName
+                          ? alarm.customRingtoneName
+                          : toneLabel}
+                      </span>
+                      {alarm.isEnabled && alarm.effectiveTriggerAt && (
+                        <>
+                          <span>·</span>
+                          <span className="font-semibold" style={{ color: "var(--accent)" }}>
+                            {formatAlarmCountdown(alarm.effectiveTriggerAt, nowTick)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {alarm.associatedTaskId && alarm.associatedTaskTitle && (
+                      <div className="mt-2">
+                        <Link
+                          href="/tasks"
+                          className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                          style={{ color: "var(--accent)" }}
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          Linked Task: {alarm.associatedTaskTitle}
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Alarm Item Controls */}
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => triggerAlarmPreview(alarm)}
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-3 text-xs font-semibold"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      Test Ring
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={alarm.isEnabled}
+                      onClick={() => handleToggleEnabled(alarm)}
+                      className="min-h-[38px] rounded-xl border px-3 text-xs font-bold"
+                      style={{
+                        borderColor: alarm.isEnabled ? "var(--accent)" : "var(--border-strong)",
+                        backgroundColor: alarm.isEnabled ? "var(--accent-soft)" : "transparent",
+                        color: alarm.isEnabled ? "var(--accent)" : "var(--text-muted)",
+                      }}
+                    >
+                      {alarm.isEnabled ? "On" : "Off"}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={`Edit ${alarm.title}`}
+                      onClick={() => openEditForm(alarm)}
+                      className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
+                      <Edit3 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={`Delete ${alarm.title}`}
+                      onClick={() => handleDeleteAlarm(alarm.id)}
+                      className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border text-red-700 hover:bg-red-50"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </section>
+
+        {/* Honest Platform Capabilities & Background Limitations Card */}
+        <section
+          aria-label="Platform capabilities and background alarm behavior"
+          className="rounded-2xl border p-5 text-xs leading-relaxed"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--text-primary)" }}>
+              <Bell className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              Platform Behavior: Open App vs. Background vs. Closed Browser/PWA
+            </h2>
+            {notifPerm !== "granted" && (
+              <button
+                type="button"
+                onClick={handleRequestNotifications}
+                className="min-h-[36px] rounded-xl px-3 text-xs font-semibold"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+              >
+                Enable Notifications
+              </button>
+            )}
+          </div>
+          <ul className="mt-2.5 space-y-1.5">
+            <li>
+              <strong style={{ color: "var(--text-primary)" }}>1. TASKER Open:</strong> Exact wall-clock triggering opens the full-screen wake-up alarm interface automatically with rooster animation, ringtone playback, and vibration (where browser policy permits).
+            </li>
+            <li>
+              <strong style={{ color: "var(--text-primary)" }}>2. Background / Closed Browser or Installed PWA:</strong>{" "}
+              {capabilities.webPushConfigured
+                ? "Web Push notifications deliver high-priority alerts with Snooze / Dismiss / Open actions (tapping opens full-screen view). Missed recent alarms are also caught cleanly on next open."
+                : "Web Push notifications require VAPID keys configured on the server; while open, timers run in-app, and missed alarms surface when TASKER opens."}
+            </li>
+            <li>
+              <strong style={{ color: "var(--text-primary)" }}>3. Native Closed-App Full-Screen Alarm Limitation:</strong> Standard web browsers/PWAs cannot wake a sleeping device with an unprompted full-screen ringing screen when completely terminated; deterministic wake-from-closed full-screen ringing on Android requires a native Android/TWA companion module with exact alarm &amp; full-screen intent permissions.
+            </li>
+          </ul>
+        </section>
+      </div>
+    </AppShell>
+  );
+}
+
+export default function AlarmsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm">Loading alarms...</div>}>
+      <AlarmsPageInner />
+    </Suspense>
+  );
+}

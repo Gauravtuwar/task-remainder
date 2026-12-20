@@ -1418,4 +1418,416 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     expect(brandTsx).toContain('/logo.png');
     expect(brandTsx).not.toContain("#FFF4E0");
   });
+
+  it("generates intelligent AI daily plans, detects conflicts, distinguishes durations, preserves tasks on regenerate, and isolates users", async () => {
+    const {
+      applyAcceptedDailyPlan,
+      generateAndSaveDailyPlan,
+      getSavedDailyPlan,
+      PlannerValidationError,
+      updateDailyPlanDraft,
+    } = await import("../src/lib/db/planner-repo");
+    const { dailyPlanGenerateSchema, dailyPlanPatchSchema } = await import("../src/lib/validation");
+
+    const badWindow = dailyPlanGenerateSchema.safeParse({
+      action: "generate",
+      planDate: "2026-12-21",
+      availableStartTime: "18:00",
+      availableEndTime: "12:00",
+    });
+    expect(badWindow.success).toBe(false);
+
+    const alice = await createUserAccount({
+      email: "planner.alice@tasker.test",
+      fullName: "Planner Alice",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "UTC",
+    });
+    const bob = await createUserAccount({
+      email: "planner.bob@tasker.test",
+      fullName: "Planner Bob",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "UTC",
+    });
+
+    const planDate = "2026-12-21";
+
+    // 1. Empty task list
+    const emptyPlan = await generateAndSaveDailyPlan(alice.id, {
+      planDate,
+      timezone: "UTC",
+      availableStartTime: "09:00",
+      availableEndTime: "12:00",
+    });
+    expect(emptyPlan.items).toHaveLength(0);
+    expect(emptyPlan.recommendations.realisticTargetCount).toBe(0);
+    expect(emptyPlan.progress.completionPct).toBe(0);
+
+    // 2. Create mixed overdue, urgent, conflicting fixed-time, estimated, and overflow tasks
+    const [overdueTask] = await createTaskWithRecurrence(alice.id, {
+      title: "Submit tax paperwork",
+      scheduledDate: "2026-12-19",
+      priority: "urgent",
+      categoryName: "Work",
+      difficulty: "hard",
+      notes: "Keep original note",
+    });
+    const [fixedA] = await createTaskWithRecurrence(alice.id, {
+      title: "Client design sync",
+      scheduledDate: planDate,
+      startTime: "10:00",
+      endTime: "11:00",
+      priority: "high",
+      categoryName: "Work",
+      difficulty: "medium",
+    });
+    const [fixedConflictB] = await createTaskWithRecurrence(alice.id, {
+      title: "Team standup overlap",
+      scheduledDate: planDate,
+      startTime: "10:30",
+      endTime: "11:00",
+      priority: "medium",
+      categoryName: "Work",
+      difficulty: "easy",
+    });
+    const [explicitDur] = await createTaskWithRecurrence(alice.id, {
+      title: "Focused algorithm practice",
+      scheduledDate: planDate,
+      priority: "medium",
+      categoryName: "Study",
+      difficulty: "hard",
+      targetDurationMinutes: 45,
+    });
+    const [lowOverflow] = await createTaskWithRecurrence(alice.id, {
+      title: "Organize desktop folders",
+      scheduledDate: planDate,
+      priority: "low",
+      categoryName: "Personal",
+      difficulty: "medium",
+    });
+
+    // Generate plan with tight 180-minute availability window (09:00 - 12:00) -> detects conflict & postpones low-priority overflow
+    const plan = await generateAndSaveDailyPlan(alice.id, {
+      planDate,
+      timezone: "UTC",
+      availableStartTime: "09:00",
+      availableEndTime: "12:00",
+      now: new Date("2026-12-21T07:00:00Z"),
+    });
+
+    expect(plan.status).toBe("draft");
+    expect(plan.conflicts.length).toBe(1);
+    expect(plan.conflicts[0].overlapWindow).toContain("10:30");
+
+    const taskItems = plan.items.filter((i) => i.kind === "task");
+    const breakItems = plan.items.filter((i) => i.kind === "break");
+    expect(taskItems.length).toBeGreaterThanOrEqual(3);
+    expect(breakItems.length).toBeGreaterThanOrEqual(1);
+    expect(plan.recommendations.startFirstTaskId).toBe(overdueTask.id);
+    expect(plan.recommendations.urgentTaskIds).toContain(overdueTask.id);
+    expect(plan.recommendations.urgentTaskIds).toContain(fixedA.id);
+
+    // Duration source distinction
+    const overduePlanItem = taskItems.find((i) => i.taskId === overdueTask.id)!;
+    expect(overduePlanItem.durationSource).toBe("ai_estimated");
+    expect(overduePlanItem.durationMinutes).toBe(60);
+    expect(overduePlanItem.urgencyLevel).toBe("overdue");
+
+    const fixedAPlanItem = taskItems.find((i) => i.taskId === fixedA.id)!;
+    expect(fixedAPlanItem.durationSource).toBe("user_time_window");
+    expect(fixedAPlanItem.durationMinutes).toBe(60);
+
+    const explicitPlanItem = taskItems.find((i) => i.taskId === explicitDur.id);
+    if (explicitPlanItem) {
+      expect(explicitPlanItem.durationSource).toBe("user_provided");
+      expect(explicitPlanItem.durationMinutes).toBe(45);
+    }
+
+    // Overflow low-priority task goes cleanly into postponeSuggestions (never silently modified yet!)
+    expect(plan.postponeSuggestions.some((p) => p.taskId === lowOverflow.id)).toBe(true);
+    expect((await getTaskById(alice.id, lowOverflow.id))?.scheduledDate).toBe(planDate);
+
+    // 3. Regeneration preserves existing tasks without mutation or deletion
+    const regenPlan = await generateAndSaveDailyPlan(alice.id, {
+      planDate,
+      timezone: "UTC",
+      availableStartTime: "09:00",
+      availableEndTime: "15:00",
+      now: new Date("2026-12-21T07:00:00Z"),
+    });
+    expect(regenPlan.items.some((i) => i.taskId === fixedConflictB.id)).toBe(true);
+    expect((await getTaskById(alice.id, overdueTask.id))?.scheduledDate).toBe("2026-12-19");
+
+    // 4. Schema requires explicit confirmation before applying schedule changes
+    const invalidApply = dailyPlanPatchSchema.safeParse({
+      action: "apply_plan",
+      planDate,
+      confirmApply: false,
+    });
+    expect(invalidApply.success).toBe(false);
+
+    // Rejecting invalid time window on draft edit
+    await expect(
+      updateDailyPlanDraft(alice.id, planDate, "UTC", {
+        items: [
+          {
+            itemId: `task-${overdueTask.id}`,
+            plannedStartTime: "14:00",
+            plannedEndTime: "13:00",
+            orderIndex: 0,
+            accepted: true,
+          },
+        ],
+      }),
+    ).rejects.toThrow(PlannerValidationError);
+
+    // 5. Reject one item, edit another item's time, then apply with confirmApply
+    const rejectConflictItem = regenPlan.items.find((i) => i.taskId === fixedConflictB.id)!;
+    const editedDraft = await updateDailyPlanDraft(alice.id, planDate, "UTC", {
+      items: regenPlan.items.map((it, idx) =>
+        it.itemId === `task-${overdueTask.id}`
+          ? {
+              itemId: it.itemId,
+              plannedStartTime: "09:15",
+              plannedEndTime: "10:15",
+              orderIndex: idx,
+              accepted: true,
+            }
+          : it.itemId === rejectConflictItem.itemId
+            ? {
+                itemId: it.itemId,
+                plannedStartTime: it.plannedStartTime,
+                plannedEndTime: it.plannedEndTime,
+                orderIndex: idx,
+                accepted: false,
+              }
+            : {
+                itemId: it.itemId,
+                plannedStartTime: it.plannedStartTime,
+                plannedEndTime: it.plannedEndTime,
+                orderIndex: idx,
+                accepted: it.accepted,
+              },
+      ),
+    });
+    expect(editedDraft?.status).toBe("draft");
+
+    const applied = await applyAcceptedDailyPlan(alice.id, planDate, "UTC");
+    expect(applied?.plan.status).toBe("accepted");
+
+    // Accepted overdue task received updated schedule while preserving priority, difficulty & notes
+    const afterOverdue = await getTaskById(alice.id, overdueTask.id);
+    expect(afterOverdue?.scheduledDate).toBe(planDate);
+    expect(afterOverdue?.startTime).toBe("09:15");
+    expect(afterOverdue?.endTime).toBe("10:15");
+    expect(afterOverdue?.priority).toBe("urgent");
+    expect(afterOverdue?.notes).toBe("Keep original note");
+
+    // Rejected conflicting task remained untouched at its original 10:30-11:00 slot
+    const afterRejected = await getTaskById(alice.id, fixedConflictB.id);
+    expect(afterRejected?.startTime).toBe("10:30");
+    expect(afterRejected?.endTime).toBe("11:00");
+
+    // 6. Completing an accepted task updates live plan progress immediately
+    await updateTaskById(alice.id, overdueTask.id, { status: "completed" });
+    const progressPlan = await getSavedDailyPlan(alice.id, planDate, "UTC");
+    expect(progressPlan?.progress.completedPlannedCount).toBe(1);
+    expect((progressPlan?.progress.completionPct || 0) > 0).toBe(true);
+
+    // 7. Strict multi-user data isolation
+    expect(await getSavedDailyPlan(bob.id, planDate, "UTC")).toBeNull();
+    expect(
+      await updateDailyPlanDraft(bob.id, planDate, "UTC", { items: [] }),
+    ).toBeNull();
+    expect(await applyAcceptedDailyPlan(bob.id, planDate, "UTC")).toBeNull();
+  });
+
+  it("manages alarms, timezone/custom repeats, snooze/dismiss sync, task links, duplicate prevention, and ringtone assets", async () => {
+    const {
+      applyAlarmAction,
+      createAlarm,
+      deleteAlarmById,
+      getAlarmById,
+      listUserAlarms,
+      processDueAlarms,
+      updateAlarmById,
+    } = await import("../src/lib/db/alarms-repo");
+    const {
+      computeNextAlarmTriggerAt,
+      format12HourParts,
+      to24HourTime,
+    } = await import("../src/lib/alarms");
+    const { alarmCreateSchema } = await import("../src/lib/validation");
+
+    // 1. AM/PM conversion helpers & custom validation
+    expect(to24HourTime(7, 30, "AM")).toBe("07:30");
+    expect(to24HourTime(12, 15, "AM")).toBe("00:15");
+    expect(to24HourTime(12, 45, "PM")).toBe("12:45");
+    expect(to24HourTime(9, 5, "PM")).toBe("21:05");
+    expect(format12HourParts("21:05").display).toBe("09:05 PM");
+
+    const badCustom = alarmCreateSchema.safeParse({
+      title: "Bad Custom Alarm",
+      alarmTime: "07:00",
+      repeatType: "custom",
+      repeatDays: [],
+    });
+    expect(badCustom.success).toBe(false);
+
+    // 2. Timezone & custom weekday scheduling
+    // 2026-12-20 is a Sunday (day 0). Monday (1) next occurrence in Asia/Kolkata:
+    const nextMonUtc = computeNextAlarmTriggerAt({
+      alarmTime: "07:00",
+      alarmDate: null,
+      repeatType: "custom",
+      repeatDays: [1, 3, 5], // Mon, Wed, Fri
+      timezone: "Asia/Kolkata",
+      afterDate: new Date("2026-12-20T05:00:00.000Z"),
+    });
+    expect(nextMonUtc).toBe("2026-12-21T01:30:00.000Z"); // 07:00 IST = 01:30 UTC
+
+    const alice = await createUserAccount({
+      email: "alarm.alice@tasker.test",
+      fullName: "Alarm Alice",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "UTC",
+    });
+    const bob = await createUserAccount({
+      email: "alarm.bob@tasker.test",
+      fullName: "Alarm Bob",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "UTC",
+    });
+
+    const [aliceTask] = await createTaskWithRecurrence(alice.id, {
+      title: "Morning Mobility Drill",
+      scheduledDate: "2026-12-21",
+      priority: "high",
+      categoryName: "Exercise",
+    });
+    const [bobTask] = await createTaskWithRecurrence(bob.id, {
+      title: "Bob Private Task",
+      scheduledDate: "2026-12-21",
+      priority: "low",
+      categoryName: "Personal",
+    });
+
+    const tCreate = new Date("2026-12-20T06:00:00.000Z");
+
+    // 3. Task-linked one-time alarm ignores cross-user task IDs
+    const crossTaskAlarm = await createAlarm(alice.id, {
+      title: "Ignore Bob Task Link",
+      alarmTime: "07:00",
+      alarmDate: "2026-12-20",
+      repeatType: "once",
+      associatedTaskId: bobTask.id,
+      isEnabled: false,
+      now: tCreate,
+    });
+    expect(crossTaskAlarm.associatedTaskId).toBeNull();
+
+    const oneTime = await createAlarm(alice.id, {
+      title: "Wake Up For Mobility",
+      description: "Rooster morning alert",
+      alarmTime: "07:00",
+      alarmDate: "2026-12-20",
+      repeatType: "once",
+      ringtone: "default",
+      vibrationEnabled: true,
+      associatedTaskId: aliceTask.id,
+      now: tCreate,
+    });
+    expect(oneTime.isEnabled).toBe(true);
+    expect(oneTime.associatedTaskId).toBe(aliceTask.id);
+    expect(oneTime.nextTriggerAt).toBe("2026-12-20T07:00:00.000Z");
+
+    // Daily repeating alarm
+    const daily = await createAlarm(alice.id, {
+      title: "Daily Review Bell",
+      alarmTime: "20:00",
+      repeatType: "daily",
+      ringtone: "rooster-morning",
+      now: tCreate,
+    });
+    expect(daily.nextTriggerAt).toBe("2026-12-20T20:00:00.000Z");
+
+    // Edit & disable/enable toggle
+    const edited = await updateAlarmById(alice.id, daily.id, {
+      title: "Daily Deep Breath Bell",
+      alarmTime: "20:30",
+      now: tCreate,
+    });
+    expect(edited?.title).toBe("Daily Deep Breath Bell");
+    expect(edited?.nextTriggerAt).toBe("2026-12-20T20:30:00.000Z");
+
+    // 4. Cron / due alarm processing prevents duplicate fires
+    const tRing = new Date("2026-12-20T07:00:05.000Z");
+    const firstDue = await processDueAlarms(tRing, alice.id);
+    expect(firstDue).toHaveLength(1);
+    expect(firstDue[0].alarm.id).toBe(oneTime.id);
+    expect(firstDue[0].alarm.activeState).toBe("ringing");
+
+    const duplicateDue = await processDueAlarms(tRing, alice.id);
+    expect(duplicateDue).toHaveLength(0);
+
+    // 5. Snooze 5 minutes -> sets snoozedUntil and stops duplicate firing on other devices
+    const occKey = firstDue[0].alarm.lastFiredOccurrenceKey!;
+    const snoozed = await applyAlarmAction(alice.id, oneTime.id, "snooze_5", {
+      occurrenceKey: occKey,
+      now: tRing,
+    });
+    expect(snoozed?.activeState).toBe("snoozed");
+    expect(snoozed?.snoozedUntil).toBe("2026-12-20T07:05:05.000Z");
+
+    // After 5m snooze expires, alarm fires cleanly again
+    const tSnoozeFire = new Date("2026-12-20T07:05:06.000Z");
+    const dueAfterSnooze = await processDueAlarms(tSnoozeFire, alice.id);
+    expect(dueAfterSnooze).toHaveLength(1);
+
+    // 6. Dismiss one-time alarm -> disables one-time alarm AND leaves linked task untouched (pending)
+    const dismissed = await applyAlarmAction(alice.id, oneTime.id, "dismiss", {
+      occurrenceKey: dueAfterSnooze[0].alarm.lastFiredOccurrenceKey!,
+      now: tSnoozeFire,
+    });
+    expect(dismissed?.activeState).toBe("dismissed");
+    expect(dismissed?.isEnabled).toBe(false);
+    expect((await getTaskById(alice.id, aliceTask.id))?.status).toBe("pending");
+
+    // Repeating alarm stays enabled and schedules next day after dismiss
+    const dailyRingTime = new Date("2026-12-20T20:30:05.000Z");
+    await processDueAlarms(dailyRingTime, alice.id);
+    const dismissedDaily = await applyAlarmAction(alice.id, daily.id, "dismiss", {
+      now: dailyRingTime,
+    });
+    expect(dismissedDaily?.isEnabled).toBe(true);
+    expect(dismissedDaily?.activeState).toBe("idle");
+    expect(dismissedDaily?.nextTriggerAt).toBe("2026-12-21T20:30:00.000Z");
+
+    // 7. Strict multi-user isolation
+    expect(await listUserAlarms(bob.id)).toHaveLength(0);
+    expect(await getAlarmById(bob.id, daily.id)).toBeNull();
+    expect(await updateAlarmById(bob.id, daily.id, { title: "Hijack" })).toBeNull();
+    expect(await applyAlarmAction(bob.id, daily.id, "dismiss")).toBeNull();
+    expect(await deleteAlarmById(bob.id, daily.id)).toBe(false);
+    expect(await deleteAlarmById(alice.id, crossTaskAlarm.id)).toBe(true);
+
+    // 8. Built-in ringtone WAV files exist cleanly
+    const rootDir = path.resolve(process.cwd());
+    for (const wav of [
+      "bell-tower.wav",
+      "rooster-morning.wav",
+      "crystal-chime.wav",
+      "gentle-breeze.wav",
+    ]) {
+      expect(fs.existsSync(path.join(rootDir, "public/sounds", wav))).toBe(true);
+    }
+  });
 });

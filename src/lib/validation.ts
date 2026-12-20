@@ -259,3 +259,136 @@ export const assistantQuerySchema = z.object({
   message: z.string().trim().min(1).max(600),
   timezone: z.string().max(100).optional(),
 });
+
+export const dailyPlanGenerateSchema = z
+  .object({
+    action: z.enum(["generate", "regenerate"]).optional().default("generate"),
+    planDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.").optional(),
+    timezone: z.string().max(100).optional(),
+    availableStartTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm format.")
+      .optional(),
+    availableEndTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm format.")
+      .optional(),
+    maxTasks: z.number().int().min(1).max(16).optional(),
+  })
+  .refine(
+    (d) =>
+      !d.availableStartTime ||
+      !d.availableEndTime ||
+      d.availableEndTime > d.availableStartTime,
+    {
+      message: "Availability end time must be after start time.",
+      path: ["availableEndTime"],
+    },
+  );
+
+const dailyPlanItemPatchSchema = z.object({
+  itemId: z.string().trim().min(1).max(120),
+  plannedStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm format."),
+  plannedEndTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm format."),
+  orderIndex: z.number().int().min(0).max(100),
+  accepted: z.boolean(),
+});
+
+const dailyPlanPostponePatchSchema = z.object({
+  taskId: z.string().trim().min(1).max(120),
+  accepted: z.boolean(),
+});
+
+export const dailyPlanPatchSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("update_draft"),
+    planDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.").optional(),
+    timezone: z.string().max(100).optional(),
+    items: z.array(dailyPlanItemPatchSchema).max(60),
+    postponeSuggestions: z.array(dailyPlanPostponePatchSchema).max(30).optional(),
+  }),
+  z.object({
+    action: z.literal("apply_plan"),
+    planDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.").optional(),
+    timezone: z.string().max(100).optional(),
+    confirmApply: z.literal(true, {
+      message: "Confirmation is required before updating your task schedule.",
+    }),
+    items: z.array(dailyPlanItemPatchSchema).max(60).optional(),
+    postponeSuggestions: z.array(dailyPlanPostponePatchSchema).max(30).optional(),
+  }),
+]);
+
+export const alarmRepeatTypeEnum = z.enum(["once", "daily", "weekdays", "weekends", "custom"]);
+export const alarmRingtoneEnum = z.enum([
+  "default",
+  "bell-tower",
+  "rooster-morning",
+  "crystal-chime",
+  "gentle-breeze",
+  "custom",
+]);
+
+export const alarmCreateSchema = z
+  .object({
+    title: z.string().trim().min(1, "Alarm title is required.").max(140),
+    description: z.string().max(1000).optional().default(""),
+    alarmTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm format."),
+    alarmDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.")
+      .nullable()
+      .optional(),
+    timezone: z.string().max(100).optional(),
+    repeatType: alarmRepeatTypeEnum.optional().default("once"),
+    repeatDays: z.array(z.number().int().min(0).max(6)).max(7).optional().default([]),
+    ringtone: alarmRingtoneEnum.optional().default("default"),
+    customRingtoneUrl: z.string().max(1000).nullable().optional(),
+    customRingtoneName: z.string().max(200).nullable().optional(),
+    vibrationEnabled: z.boolean().optional().default(true),
+    isEnabled: z.boolean().optional().default(true),
+    associatedTaskId: z.string().max(120).nullable().optional(),
+  })
+  .refine(
+    (d) => d.repeatType !== "custom" || (d.repeatDays && d.repeatDays.length > 0),
+    {
+      message: "Select at least one weekday for a custom repeating alarm.",
+      path: ["repeatDays"],
+    },
+  );
+
+export const alarmPatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(140).optional(),
+    description: z.string().max(1000).optional(),
+    alarmTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm format.")
+      .optional(),
+    alarmDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format.")
+      .nullable()
+      .optional(),
+    timezone: z.string().max(100).optional(),
+    repeatType: alarmRepeatTypeEnum.optional(),
+    repeatDays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+    ringtone: alarmRingtoneEnum.optional(),
+    customRingtoneUrl: z.string().max(1000).nullable().optional(),
+    customRingtoneName: z.string().max(200).nullable().optional(),
+    vibrationEnabled: z.boolean().optional(),
+    isEnabled: z.boolean().optional(),
+    associatedTaskId: z.string().max(120).nullable().optional(),
+  })
+  .refine(
+    (d) => d.repeatType !== "custom" || !d.repeatDays || d.repeatDays.length > 0,
+    {
+      message: "Select at least one weekday for a custom repeating alarm.",
+      path: ["repeatDays"],
+    },
+  );
+
+export const alarmActionSchema = z.object({
+  action: z.enum(["snooze_5", "snooze_10", "dismiss", "ring"]),
+  occurrenceKey: z.string().max(80).optional(),
+});

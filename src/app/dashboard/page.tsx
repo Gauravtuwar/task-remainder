@@ -29,6 +29,10 @@ const TaskFormModal = dynamic(
   () => import("@/components/TaskFormModal").then((m) => m.TaskFormModal),
   { ssr: false },
 );
+const AiDailyPlannerPanel = dynamic(
+  () => import("@/components/AiDailyPlannerPanel").then((m) => m.AiDailyPlannerPanel),
+  { ssr: false },
+);
 import {
   addDaysToDateString,
   formatFullHeaderDate,
@@ -430,6 +434,21 @@ export default function DashboardPage() {
               ))}
             </div>
           </section>
+        )}
+
+        {/* AI Daily Planner */}
+        {!loading && (
+          <AiDailyPlannerPanel
+            planDate={today}
+            timezone={tz}
+            taskSignature={tasks
+              .map((t) => `${t.id}:${t.status}:${t.scheduledDate}:${t.startTime || ""}`)
+              .join("|")}
+            onPlanApplied={async () => {
+              await loadTasks();
+              refreshNotifications();
+            }}
+          />
         )}
 
         {/* Main Columns */}

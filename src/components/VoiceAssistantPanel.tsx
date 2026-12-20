@@ -155,14 +155,14 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
         aria-expanded={open}
         aria-label="Open AI Voice Assistant"
         title="Hey TASKER Voice Assistant"
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-colors hover:opacity-90"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:opacity-90 sm:min-h-[44px] sm:min-w-[44px]"
         style={{
           backgroundColor: open ? "var(--accent-soft)" : "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
           color: open ? "var(--accent)" : "var(--text-primary)",
         }}
       >
-        <Mic className="h-5 w-5" aria-hidden="true" />
+        <Mic className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
       </button>
 
       {open && (

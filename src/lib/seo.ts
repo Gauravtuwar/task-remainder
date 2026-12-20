@@ -29,6 +29,7 @@ export const PRIVATE_APP_ROUTES = [
   "/notes",
   "/insights",
   "/notifications",
+  "/alarms",
   "/settings",
   "/profile",
   "/habits",

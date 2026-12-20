@@ -264,6 +264,72 @@ textarea:user-invalid {
   }
 }
 
+/* Original Morning Rooster Wake-Up Animations */
+@keyframes rooster-hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-10px) scale(1.03); }
+  65% { transform: translateY(-3px) scale(0.99); }
+}
+
+@keyframes rooster-shake {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-6deg); }
+  40% { transform: rotate(6deg); }
+  60% { transform: rotate(-5deg); }
+  80% { transform: rotate(4deg); }
+}
+
+@keyframes rooster-wing-flap-left {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-22deg); }
+}
+
+@keyframes rooster-wing-flap-right {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(22deg); }
+}
+
+@keyframes rooster-float-z {
+  0%, 100% { transform: translateY(0); opacity: 0.75; }
+  50% { transform: translateY(-6px); opacity: 1; }
+}
+
+.rooster-hop {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rooster-hop 1.1s ease-in-out infinite;
+  }
+}
+
+.rooster-shake {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rooster-shake 0.45s ease-in-out 2;
+  }
+}
+
+.rooster-wing-left {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rooster-wing-flap-left 0.8s ease-in-out infinite;
+  }
+}
+
+.rooster-wing-right {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rooster-wing-flap-right 0.8s ease-in-out infinite;
+  }
+}
+
+.rooster-float-z {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rooster-float-z 1.4s ease-in-out infinite;
+  }
+}
+
+.rooster-halo-pulse {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: streak-flame-pulse 2.2s ease-in-out infinite;
+  }
+}
+
 [data-reduced-motion="true"] *,
 [data-reduced-motion="true"] *::before,
 [data-reduced-motion="true"] *::after {

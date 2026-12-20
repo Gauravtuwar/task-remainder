@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CalendarClock, Check, CheckCheck, Clock, SkipForward } from "lucide-react";
+import { AlarmClock, Bell, CalendarClock, Check, CheckCheck, Clock, SkipForward } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
 import { RescheduleModal } from "@/components/RescheduleModal";
@@ -111,17 +112,27 @@ export default function NotificationsPage() {
               Manage upcoming alerts, missed tasks, and notification history.
             </p>
           </div>
-          {unreadCount > 0 && (
-            <button
-              type="button"
-              onClick={markAllReadLocal}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
-              style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/alarms"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold"
+              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
             >
-              <CheckCheck className="h-4 w-4" aria-hidden="true" />
-              Mark All as Read ({unreadCount})
-            </button>
-          )}
+              <AlarmClock className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              Alarms &amp; Wake-Up
+            </Link>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllReadLocal}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+              >
+                <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                Mark All as Read ({unreadCount})
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Permission & Platform Transparency Banner */}

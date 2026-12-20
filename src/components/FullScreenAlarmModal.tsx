@@ -1,0 +1,347 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AlarmClock,
+  Check,
+  Clock,
+  ExternalLink,
+  Maximize2,
+  Vibrate,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { AlarmRecord } from "@/types/seasona";
+import { alarmAudioPlayer } from "@/lib/alarm-audio";
+import {
+  isVibrationSupported,
+  startAlarmVibration,
+  stopAlarmVibration,
+  triggerDismissHaptic,
+  triggerSnoozeHaptic,
+} from "@/lib/haptics";
+import { WakeUpRooster } from "./WakeUpRooster";
+
+export function FullScreenAlarmModal({
+  alarm,
+  reducedMotion = false,
+  onSnooze,
+  onDismiss,
+  onCloseComplete,
+}: {
+  alarm: AlarmRecord;
+  reducedMotion?: boolean;
+  onSnooze: (minutes: 5 | 10) => Promise<void> | void;
+  onDismiss: () => Promise<void> | void;
+  onCloseComplete: () => void;
+}) {
+  const [clockNow, setClockNow] = useState<Date>(() => new Date());
+  const [modalStatus, setModalStatus] = useState<"ringing" | "dismissed" | "snoozed">(
+    "ringing",
+  );
+  const [busy, setBusy] = useState(false);
+  const [audioMutedByPolicy, setAudioMutedByPolicy] = useState(false);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [vibratingActive, setVibratingActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Live clock tick
+  useEffect(() => {
+    const t = setInterval(() => setClockNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Attempt browser Fullscreen API safely + start ringtone & vibration on mount
+  useEffect(() => {
+    let mounted = true;
+    const enterFullscreenSafely = async () => {
+      try {
+        if (
+          typeof document !== "undefined" &&
+          document.documentElement.requestFullscreen &&
+          !document.fullscreenElement
+        ) {
+          await document.documentElement.requestFullscreen();
+          if (mounted) setIsFullscreen(true);
+        }
+      } catch {
+        // Browsers often require a recent click gesture for Fullscreen API; full-viewport fixed overlay remains active.
+      }
+    };
+    void enterFullscreenSafely();
+
+    void alarmAudioPlayer
+      .play({
+        ringtone: alarm.ringtone,
+        customRingtoneUrl: alarm.customRingtoneUrl,
+        loop: true,
+      })
+      .then((res) => {
+        if (!mounted) return;
+        setIsPlayingAudio(res.playing);
+        setAudioMutedByPolicy(res.blockedByAutoplay);
+      });
+
+    const vibStarted = startAlarmVibration(alarm.vibrationEnabled);
+    const vibInitTimer = setTimeout(() => {
+      if (mounted) setVibratingActive(vibStarted);
+    }, 0);
+
+    return () => {
+      mounted = false;
+      clearTimeout(vibInitTimer);
+      alarmAudioPlayer.stop();
+      stopAlarmVibration();
+      if (typeof document !== "undefined" && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+    };
+  }, [alarm.id, alarm.ringtone, alarm.customRingtoneUrl, alarm.vibrationEnabled]);
+
+  const handleManualUnmute = async () => {
+    const res = await alarmAudioPlayer.play({
+      ringtone: alarm.ringtone,
+      customRingtoneUrl: alarm.customRingtoneUrl,
+      loop: true,
+    });
+    setIsPlayingAudio(res.playing);
+    setAudioMutedByPolicy(res.blockedByAutoplay);
+  };
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+      }
+    } catch {
+      // ignore unsupported fullscreen rejection
+    }
+  };
+
+  const handleSnoozeClick = async (minutes: 5 | 10) => {
+    if (busy) return;
+    setBusy(true);
+    alarmAudioPlayer.stop();
+    triggerSnoozeHaptic(alarm.vibrationEnabled);
+    setVibratingActive(false);
+    setIsPlayingAudio(false);
+    setModalStatus("snoozed");
+    try {
+      await onSnooze(minutes);
+      setTimeout(onCloseComplete, 650);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDismissClick = async () => {
+    if (busy) return;
+    setBusy(true);
+    alarmAudioPlayer.stop();
+    triggerDismissHaptic(alarm.vibrationEnabled);
+    setVibratingActive(false);
+    setIsPlayingAudio(false);
+    setModalStatus("dismissed");
+    try {
+      await onDismiss();
+      setTimeout(onCloseComplete, 650);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const timeFormatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: alarm.timezone || undefined,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(clockNow);
+  const secondsStr = String(clockNow.getSeconds()).padStart(2, "0");
+  const dateFormatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: alarm.timezone || undefined,
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  }).format(clockNow);
+
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="fullscreen-alarm-title"
+      className="fixed inset-0 z-[120] flex min-h-dvh w-screen flex-col justify-between overflow-y-auto px-4 py-5 sm:px-8 sm:py-8"
+      style={{
+        background:
+          "radial-gradient(circle at 50% 25%, var(--accent-soft) 0%, var(--bg-canvas) 62%)",
+        color: "var(--text-primary)",
+      }}
+    >
+      {/* Top Status Bar */}
+      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
+        <div
+          className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <AlarmClock className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
+          <span>TASKER Alarm</span>
+          {alarm.vibrationEnabled && isVibrationSupported() && vibratingActive && (
+            <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: "var(--accent)" }}>
+              <Vibrate className="h-3.5 w-3.5" aria-hidden="true" />
+              Vibrating
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {audioMutedByPolicy ? (
+            <button
+              type="button"
+              onClick={handleManualUnmute}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-sm"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+            >
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+              Tap to Play Sound
+            </button>
+          ) : (
+            <span
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold"
+              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              {isPlayingAudio ? (
+                <Volume2 className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {isPlayingAudio ? "Ringtone Active" : "Sound Stopped"}
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full border"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <Maximize2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Wake-Up Clock & Animated Bird Centerpiece */}
+      <div className="mx-auto my-auto flex w-full max-w-2xl flex-col items-center py-4 text-center">
+        <WakeUpRooster status={modalStatus} reducedMotion={reducedMotion} />
+
+        <p
+          className="mt-4 text-xs font-bold uppercase tracking-widest sm:text-sm"
+          style={{ color: "var(--text-muted)" }}
+        >
+          {dateFormatted}
+        </p>
+
+        <div
+          className="mt-1 flex items-baseline justify-center gap-2 tabular-nums"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          <span className="text-5xl font-extrabold tracking-tight sm:text-7xl">
+            {timeFormatted}
+          </span>
+          <span className="text-lg font-bold sm:text-2xl" style={{ color: "var(--text-muted)" }}>
+            :{secondsStr}
+          </span>
+        </div>
+
+        <h1
+          id="fullscreen-alarm-title"
+          className="mt-3 max-w-xl break-words text-2xl font-extrabold sm:text-3xl"
+        >
+          {alarm.title}
+        </h1>
+
+        {alarm.description && (
+          <p
+            className="mt-1.5 max-w-md text-sm sm:text-base"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {alarm.description}
+          </p>
+        )}
+
+        {alarm.associatedTaskId && alarm.associatedTaskTitle && (
+          <Link
+            href="/tasks"
+            onClick={() => {
+              alarmAudioPlayer.stop();
+              stopAlarmVibration();
+            }}
+            className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold shadow-sm hover:opacity-90 sm:text-sm"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-strong)",
+              color: "var(--accent)",
+            }}
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            Open Task: {alarm.associatedTaskTitle}
+          </Link>
+        )}
+      </div>
+
+      {/* Prominent Touch-Friendly Alarm Controls */}
+      <div className="mx-auto w-full max-w-xl pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={busy || modalStatus !== "ringing"}
+            onClick={() => handleSnoozeClick(5)}
+            className="flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-bold shadow-sm disabled:opacity-60 sm:text-base"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-strong)",
+            }}
+          >
+            <Clock className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+            Snooze 5 min
+          </button>
+
+          <button
+            type="button"
+            disabled={busy || modalStatus !== "ringing"}
+            onClick={() => handleSnoozeClick(10)}
+            className="flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-bold shadow-sm disabled:opacity-60 sm:text-base"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-strong)",
+            }}
+          >
+            <Clock className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+            Snooze 10 min
+          </button>
+        </div>
+
+        <button
+          type="button"
+          disabled={busy || modalStatus !== "ringing"}
+          onClick={handleDismissClick}
+          className="mt-3 flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-extrabold shadow-lg disabled:opacity-60 sm:text-lg"
+          style={{
+            backgroundColor: "var(--accent)",
+            color: "var(--accent-contrast)",
+          }}
+        >
+          <Check className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+          Dismiss Alarm
+        </button>
+      </div>
+    </div>
+  );
+}

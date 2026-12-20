@@ -81,14 +81,14 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={`Notifications, ${unreadCount} unread`}
-        className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-colors hover:opacity-90"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:opacity-90 sm:min-h-[44px] sm:min-w-[44px]"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
           color: "var(--text-primary)",
         }}
       >
-        <Bell className={`h-5 w-5 ${bellRinging ? "bell-ringing" : ""}`} aria-hidden="true" />
+        <Bell className={`h-4 w-4 sm:h-5 sm:w-5 ${bellRinging ? "bell-ringing" : ""}`} aria-hidden="true" />
         {unreadCount > 0 && (
           <span
             className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[11px] font-bold"

@@ -10,7 +10,7 @@ export function SeasonaBrand({
   compactOnMobile?: boolean;
 }) {
   return (
-    <Link href={href} className="inline-flex min-w-0 max-w-full items-center gap-2 sm:gap-2.5 group">
+    <Link href={href} className="inline-flex min-w-0 max-w-full items-center gap-1.5 sm:gap-2.5 group">
       <Image
         src="/logo.png"
         alt=""
@@ -19,10 +19,17 @@ export function SeasonaBrand({
         priority
         unoptimized
         aria-hidden="true"
-        className="h-[30px] w-[30px] shrink-0 object-contain transition-transform group-hover:scale-105 sm:h-[34px] sm:w-[34px]"
+        className={`${
+          compactOnMobile ? "h-7 w-7 sm:h-[34px] sm:w-[34px]" : "h-[30px] w-[30px] sm:h-[34px] sm:w-[34px]"
+        } shrink-0 object-contain transition-transform group-hover:scale-105`}
       />
       <div className="min-w-0 leading-tight">
-        <span className="block truncate text-[15px] font-extrabold tracking-tight sm:text-base" style={{ fontFamily: "var(--font-display)" }}>
+        <span
+          className={`block ${
+            compactOnMobile ? "whitespace-nowrap text-sm sm:text-base" : "truncate text-[15px] sm:text-base"
+          } font-extrabold tracking-tight`}
+          style={{ fontFamily: "var(--font-display)" }}
+        >
           TASKER
         </span>
         <span

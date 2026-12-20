@@ -2,7 +2,7 @@
  * SECURITY RULE: NEVER cache private API responses (/api/*) or authenticated HTML routes.
  */
 
-const CACHE_NAME = "tasker-static-v2";
+const CACHE_NAME = "tasker-static-v3";
 const STATIC_PRECACHE_URLS = [
   "/offline",
   "/manifest.json",
@@ -12,12 +12,17 @@ const STATIC_PRECACHE_URLS = [
   "/icons/apple-touch-icon.png",
   "/icons/icon-maskable-192.png",
   "/icons/icon-maskable-512.png",
+  "/sounds/bell-tower.wav",
+  "/sounds/rooster-morning.wav",
+  "/sounds/crystal-chime.wav",
+  "/sounds/gentle-breeze.wav",
 ];
 
 function isPublicStaticAsset(pathname) {
   return (
     pathname.startsWith("/_next/static/") ||
     pathname.startsWith("/icons/") ||
+    pathname.startsWith("/sounds/") ||
     pathname.startsWith("/screenshots/") ||
     pathname === "/logo.png" ||
     pathname === "/manifest.json" ||
@@ -125,18 +130,30 @@ self.addEventListener("push", (event) => {
     }
   }
 
+  const isAlarm = Boolean(payload.url && String(payload.url).startsWith("/alarms?ring="));
+  const alarmMatch = isAlarm ? String(payload.url).match(/ring=([^&]+)/) : null;
+  const alarmId = alarmMatch ? decodeURIComponent(alarmMatch[1]) : "";
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
-      tag: payload.notificationId || `tasker-${payload.taskId || Date.now()}`,
+      tag: payload.notificationId || `tasker-${alarmId || payload.taskId || Date.now()}`,
       renotify: true,
-      data: { url: payload.url || "/notifications", taskId: payload.taskId },
-      actions: [
-        { action: "open", title: "Open" },
-        { action: "snooze_15", title: "Snooze 15m" },
-      ],
+      requireInteraction: isAlarm,
+      vibrate: isAlarm ? [240, 140, 240, 140, 240] : undefined,
+      data: { url: payload.url || "/notifications", taskId: payload.taskId, alarmId },
+      actions: isAlarm
+        ? [
+            { action: "open", title: "Open Alarm" },
+            { action: "alarm_snooze_5", title: "Snooze 5m" },
+            { action: "alarm_dismiss", title: "Dismiss" },
+          ]
+        : [
+            { action: "open", title: "Open" },
+            { action: "snooze_15", title: "Snooze 15m" },
+          ],
     }),
   );
 });
@@ -145,6 +162,19 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl = event.notification.data?.url || "/notifications";
   const taskId = event.notification.data?.taskId;
+  const alarmId = event.notification.data?.alarmId;
+
+  if (alarmId && (event.action === "alarm_snooze_5" || event.action === "alarm_dismiss")) {
+    const actionName = event.action === "alarm_snooze_5" ? "snooze_5" : "dismiss";
+    event.waitUntil(
+      fetch(`/api/alarms/${encodeURIComponent(alarmId)}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: actionName }),
+      }).catch(() => undefined),
+    );
+    return;
+  }
 
   if (event.action === "snooze_15" && taskId) {
     event.waitUntil(

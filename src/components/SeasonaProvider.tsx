@@ -9,8 +9,10 @@ import React, {
   useRef,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type {
+  AlarmRecord,
   AuthenticatedSessionUser,
   NotificationRecord,
   SeasonCalendar,
@@ -18,6 +20,11 @@ import type {
   ThemeMode,
   UserPreferencesRecord,
 } from "@/types/seasona";
+
+const FullScreenAlarmModal = dynamic(
+  () => import("./FullScreenAlarmModal").then((m) => m.FullScreenAlarmModal),
+  { ssr: false },
+);
 import type { PublicCapabilities } from "@/lib/capabilities";
 import { detectSeasonForDate } from "@/lib/seasons";
 import { readResponseJson } from "@/lib/http";
@@ -61,6 +68,7 @@ interface SeasonaContextValue {
   promptInstallApp: () => Promise<boolean>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
+  triggerAlarmPreview: (alarm: AlarmRecord) => void;
 }
 
 const SeasonaContext = createContext<SeasonaContextValue | null>(null);
@@ -103,6 +111,11 @@ export function SeasonaProvider({
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
+  const [ringingAlarm, setRingingAlarm] = useState<{
+    alarm: AlarmRecord;
+    previewOnly: boolean;
+    occurrenceKey: string;
+  } | null>(null);
 
   const userRef = useRef<AuthenticatedSessionUser | null>(initialUser);
   useEffect(() => {
@@ -111,6 +124,11 @@ export function SeasonaProvider({
   const lastUnreadRef = useRef<number>(0);
   const notifInitRef = useRef<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ringingRef = useRef(ringingAlarm);
+  useEffect(() => {
+    ringingRef.current = ringingAlarm;
+  }, [ringingAlarm]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -352,6 +370,120 @@ export function SeasonaProvider({
     await fetch("/api/notifications", { method: "PATCH" });
   }, []);
 
+  const triggerAlarmPreview = useCallback((alarm: AlarmRecord) => {
+    setRingingAlarm({
+      alarm,
+      previewOnly: true,
+      occurrenceKey: `preview-${alarm.id}`,
+    });
+  }, []);
+
+  const triggerRealAlarm = useCallback(async (alarm: AlarmRecord) => {
+    const occKey = alarm.snoozedUntil || alarm.nextTriggerAt || new Date().toISOString();
+    if (alarm.lastDismissedOccurrenceKey === occKey) return;
+    if (
+      ringingRef.current &&
+      ringingRef.current.alarm.id === alarm.id &&
+      ringingRef.current.occurrenceKey === occKey
+    ) {
+      return;
+    }
+
+    setRingingAlarm({ alarm, previewOnly: false, occurrenceKey: occKey });
+    try {
+      await fetch(`/api/alarms/${encodeURIComponent(alarm.id)}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ring", occurrenceKey: occKey }),
+      });
+    } catch {
+      // keep local modal active even if offline briefly
+    }
+  }, []);
+
+  const syncAlarmsScheduler = useCallback(async () => {
+    if (!userRef.current) return;
+    if (alarmTimerRef.current) {
+      clearTimeout(alarmTimerRef.current);
+      alarmTimerRef.current = null;
+    }
+    try {
+      const res = await fetch("/api/alarms", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await readResponseJson<{
+        alarms?: AlarmRecord[];
+        nextAlarm?: AlarmRecord | null;
+        dueAlarms?: AlarmRecord[];
+      }>(res);
+      if (!data) return;
+
+      // Cross-device sync: if currently ringing alarm was snoozed/dismissed on another device, stop it cleanly
+      const activeRinging = ringingRef.current;
+      if (activeRinging && !activeRinging.previewOnly && data.alarms) {
+        const latest = data.alarms.find((a) => a.id === activeRinging.alarm.id);
+        if (
+          !latest ||
+          !latest.isEnabled ||
+          latest.lastDismissedOccurrenceKey === activeRinging.occurrenceKey ||
+          (latest.activeState === "snoozed" && latest.snoozedUntil)
+        ) {
+          setRingingAlarm(null);
+        }
+      }
+
+      const nowMs = Date.now();
+      const recentMissedWindowMs = 3 * 3_600_000;
+      const dueNow = (data.dueAlarms || []).find((a) => {
+        if (!a.effectiveTriggerAt) return false;
+        const tMs = Date.parse(a.effectiveTriggerAt);
+        return nowMs - tMs <= recentMissedWindowMs;
+      });
+      if (dueNow) {
+        void triggerRealAlarm(dueNow);
+        return;
+      }
+
+      const next = data.nextAlarm;
+      if (next?.effectiveTriggerAt) {
+        const delayMs = Date.parse(next.effectiveTriggerAt) - Date.now();
+        if (delayMs > 0 && delayMs <= 24 * 3_600_000) {
+          alarmTimerRef.current = setTimeout(() => {
+            void triggerRealAlarm(next);
+          }, delayMs);
+        }
+      }
+    } catch {
+      // ignore offline
+    }
+  }, [triggerRealAlarm]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const initT = setTimeout(() => {
+      void syncAlarmsScheduler();
+    }, 800);
+    const pollT = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        void syncAlarmsScheduler();
+      }
+    }, 60_000);
+    const handleEvent = () => {
+      void syncAlarmsScheduler();
+    };
+    const handleVis = () => {
+      if (!document.hidden) void syncAlarmsScheduler();
+    };
+    window.addEventListener("tasker:alarms-updated", handleEvent);
+    document.addEventListener("visibilitychange", handleVis);
+    return () => {
+      clearTimeout(initT);
+      clearInterval(pollT);
+      if (alarmTimerRef.current) clearTimeout(alarmTimerRef.current);
+      window.removeEventListener("tasker:alarms-updated", handleEvent);
+      document.removeEventListener("visibilitychange", handleVis);
+    };
+  }, [userId, syncAlarmsScheduler]);
+
   const value = useMemo<SeasonaContextValue>(
     () => ({
       user,
@@ -373,6 +505,7 @@ export function SeasonaProvider({
       promptInstallApp,
       toastMessage,
       showToast,
+      triggerAlarmPreview,
     }),
     [
       user,
@@ -392,6 +525,7 @@ export function SeasonaProvider({
       promptInstallApp,
       toastMessage,
       showToast,
+      triggerAlarmPreview,
     ],
   );
 
@@ -406,6 +540,54 @@ export function SeasonaProvider({
         reducedMotion={Boolean(user?.preferences.reducedMotion)}
       />
       {children}
+      {ringingAlarm && (
+        <FullScreenAlarmModal
+          alarm={ringingAlarm.alarm}
+          reducedMotion={Boolean(user?.preferences.reducedMotion)}
+          onSnooze={async (minutes) => {
+            if (!ringingAlarm.previewOnly) {
+              const res = await fetch(
+                `/api/alarms/${encodeURIComponent(ringingAlarm.alarm.id)}/action`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: minutes === 10 ? "snooze_10" : "snooze_5",
+                    occurrenceKey: ringingAlarm.occurrenceKey,
+                  }),
+                },
+              );
+              if (res.ok) {
+                window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
+              }
+            }
+            showToast(`Snoozed for ${minutes} minutes.`);
+          }}
+          onDismiss={async () => {
+            if (!ringingAlarm.previewOnly) {
+              const res = await fetch(
+                `/api/alarms/${encodeURIComponent(ringingAlarm.alarm.id)}/action`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "dismiss",
+                    occurrenceKey: ringingAlarm.occurrenceKey,
+                  }),
+                },
+              );
+              if (res.ok) {
+                window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
+              }
+            }
+            showToast("Alarm dismissed.");
+          }}
+          onCloseComplete={() => {
+            setRingingAlarm(null);
+            void syncAlarmsScheduler();
+          }}
+        />
+      )}
       {toastMessage && (
         <div
           role="status"

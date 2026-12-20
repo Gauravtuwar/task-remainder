@@ -561,6 +561,46 @@ async function initPgSchema(pool: Pool): Promise<void> {
       reset_at BIGINT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS daily_plans (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      plan_date TEXT NOT NULL,
+      available_start_time TEXT NOT NULL,
+      available_end_time TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      used_external_ai BOOLEAN NOT NULL DEFAULT false,
+      plan_json TEXT NOT NULL,
+      applied_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, plan_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS alarms (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      alarm_time TEXT NOT NULL,
+      alarm_date TEXT,
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      repeat_type TEXT NOT NULL DEFAULT 'once',
+      repeat_days TEXT NOT NULL DEFAULT '[]',
+      ringtone TEXT NOT NULL DEFAULT 'default',
+      custom_ringtone_url TEXT,
+      custom_ringtone_name TEXT,
+      vibration_enabled BOOLEAN NOT NULL DEFAULT true,
+      is_enabled BOOLEAN NOT NULL DEFAULT true,
+      associated_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+      next_trigger_at TEXT,
+      snoozed_until TEXT,
+      last_fired_occurrence_key TEXT,
+      last_dismissed_occurrence_key TEXT,
+      active_state TEXT NOT NULL DEFAULT 'idle',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'easy';
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS verification_method TEXT NOT NULL DEFAULT 'manual';
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'unverified';
@@ -598,6 +638,27 @@ async function initPgSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+    CREATE INDEX IF NOT EXISTS idx_daily_plans_user_date ON daily_plans(user_id, plan_date);
+    CREATE INDEX IF NOT EXISTS idx_alarms_user_next ON alarms(user_id, is_enabled, next_trigger_at);
+    CREATE INDEX IF NOT EXISTS idx_alarms_due ON alarms(is_enabled, next_trigger_at);
+    CREATE INDEX IF NOT EXISTS idx_alarms_snooze ON alarms(is_enabled, snoozed_until);
+
+    ALTER TABLE alarms ENABLE ROW LEVEL SECURITY;
+    DO $$ BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'alarms' AND policyname = 'alarms_owner_isolation'
+      ) THEN
+        CREATE POLICY alarms_owner_isolation ON alarms
+          USING (
+            user_id = NULLIF(current_setting('app.current_user_id', true), '')
+            OR user_id = NULLIF(current_setting('request.jwt.claim.sub', true), '')
+          )
+          WITH CHECK (
+            user_id = NULLIF(current_setting('app.current_user_id', true), '')
+            OR user_id = NULLIF(current_setting('request.jwt.claim.sub', true), '')
+          );
+      END IF;
+    END $$;
   `);
     await client.query("COMMIT");
   } catch (err) {
