@@ -4,20 +4,21 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Flame, Plus, Trash2 } from "lucide-react";
 import type { HabitCategory, HabitRecord } from "@/types/seasona";
+import { formatLocalizedNumber } from "@/lib/i18n";
 import { useSeasona } from "./SeasonaProvider";
 
-const HABIT_CATEGORIES: Array<{ value: HabitCategory; label: string }> = [
-  { value: "reading", label: "Reading" },
-  { value: "exercise", label: "Exercise" },
-  { value: "studying", label: "Studying" },
-  { value: "coding", label: "Coding" },
-  { value: "meditation", label: "Meditation" },
-  { value: "other", label: "Other" },
+const HABIT_CATEGORIES: Array<{ value: HabitCategory; key: string }> = [
+  { value: "reading", key: "habits.catReading" },
+  { value: "exercise", key: "habits.catExercise" },
+  { value: "studying", key: "habits.catStudying" },
+  { value: "coding", key: "habits.catCoding" },
+  { value: "meditation", key: "habits.catMeditation" },
+  { value: "other", key: "habits.catOther" },
 ];
 
 export function HabitTrackerSection() {
   const router = useRouter();
-  const { showToast, refreshNotifications } = useSeasona();
+  const { showToast, refreshNotifications, language, t } = useSeasona();
   const [habits, setHabits] = useState<HabitRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
@@ -64,7 +65,7 @@ export function HabitTrackerSection() {
     if (res.ok) {
       setTitle("");
       setReminderTime("");
-      showToast("Habit added.");
+      showToast(t("habits.addedToast"));
       await loadHabits();
     }
   };
@@ -83,7 +84,7 @@ export function HabitTrackerSection() {
       method: "DELETE",
     });
     if (res.ok) {
-      showToast("Habit removed.");
+      showToast(t("habits.removedToast"));
       await loadHabits();
     }
   };
@@ -102,10 +103,10 @@ export function HabitTrackerSection() {
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
           <p className="text-xs font-semibold uppercase" style={{ color: "var(--text-muted)" }}>
-            Completed Today
+            {t("habits.completedToday")}
           </p>
           <p className="mt-1 text-2xl font-extrabold">
-            {doneCount} / {habits.length}
+            {formatLocalizedNumber(language, doneCount)} / {formatLocalizedNumber(language, habits.length)}
           </p>
         </div>
         <div
@@ -113,19 +114,20 @@ export function HabitTrackerSection() {
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
           <p className="text-xs font-semibold uppercase" style={{ color: "var(--text-muted)" }}>
-            30-Day Consistency
+            {t("habits.consistency30d")}
           </p>
-          <p className="mt-1 text-2xl font-extrabold">{avgConsistency}%</p>
+          <p className="mt-1 text-2xl font-extrabold">{formatLocalizedNumber(language, avgConsistency)}%</p>
         </div>
         <div
           className="rounded-2xl border p-4"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
           <p className="text-xs font-semibold uppercase" style={{ color: "var(--text-muted)" }}>
-            Best Habit Streak
+            {t("habits.bestStreak")}
           </p>
           <p className="mt-1 text-2xl font-extrabold">
-            {habits.reduce((m, h) => Math.max(m, h.longestStreak), 0)} days
+            {formatLocalizedNumber(language, habits.reduce((m, h) => Math.max(m, h.longestStreak), 0))}{" "}
+            {t("common.days")}
           </p>
         </div>
       </div>
@@ -137,7 +139,7 @@ export function HabitTrackerSection() {
       >
         <div className="sm:col-span-4">
           <label htmlFor="habit-title" className="mb-1 block text-xs font-semibold">
-            New habit
+            {t("habits.newHabitLabel")}
           </label>
           <input
             id="habit-title"
@@ -145,14 +147,14 @@ export function HabitTrackerSection() {
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Read 20 mins, Practice coding, Meditate"
+            placeholder={t("habits.newHabitPlaceholder")}
             className="min-h-[42px] w-full rounded-xl border px-3 text-sm"
             style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
           />
         </div>
         <div className="sm:col-span-2">
           <label htmlFor="habit-cat" className="mb-1 block text-xs font-semibold">
-            Category
+            {t("habits.categoryLabel")}
           </label>
           <select
             id="habit-cat"
@@ -163,14 +165,14 @@ export function HabitTrackerSection() {
           >
             {HABIT_CATEGORIES.map((c) => (
               <option key={c.value} value={c.value}>
-                {c.label}
+                {t(c.key)}
               </option>
             ))}
           </select>
         </div>
         <div className="sm:col-span-2">
           <label htmlFor="habit-freq" className="mb-1 block text-xs font-semibold">
-            Frequency
+            {t("habits.frequencyLabel")}
           </label>
           <select
             id="habit-freq"
@@ -179,14 +181,14 @@ export function HabitTrackerSection() {
             className="min-h-[42px] w-full rounded-xl border px-2.5 text-sm"
             style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
           >
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
+            <option value="daily">{t("habits.daily")}</option>
+            <option value="weekly">{t("habits.weekly")}</option>
           </select>
         </div>
         {frequency === "weekly" && (
           <div className="sm:col-span-1">
             <label htmlFor="habit-days" className="mb-1 block text-xs font-semibold">
-              Days/wk
+              {t("habits.daysPerWeek")}
             </label>
             <input
               id="habit-days"
@@ -202,7 +204,7 @@ export function HabitTrackerSection() {
         )}
         <div className={frequency === "weekly" ? "sm:col-span-1" : "sm:col-span-2"}>
           <label htmlFor="habit-rem" className="mb-1 block text-xs font-semibold">
-            Reminder
+            {t("habits.reminderLabel")}
           </label>
           <input
             id="habit-rem"
@@ -220,7 +222,7 @@ export function HabitTrackerSection() {
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Add Habit
+            {t("habits.addHabitBtn")}
           </button>
         </div>
       </form>
@@ -232,9 +234,9 @@ export function HabitTrackerSection() {
           className="rounded-2xl border p-8 text-center"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <p className="text-base font-bold">No habits tracked yet</p>
+          <p className="text-base font-bold">{t("habits.noHabitsTitle")}</p>
           <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-            Add daily or weekly habits like reading, coding, exercise, or meditation above.
+            {t("habits.noHabitsDesc")}
           </p>
         </div>
       ) : (

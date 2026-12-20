@@ -6,7 +6,7 @@ import type { WeeklyProductivityReport } from "@/types/seasona";
 import { useSeasona } from "./SeasonaProvider";
 
 export function WeeklyReportSection() {
-  const { showToast } = useSeasona();
+  const { showToast, t } = useSeasona();
   const [report, setReport] = useState<WeeklyProductivityReport | null>(null);
   const [history, setHistory] = useState<WeeklyProductivityReport[]>([]);
   const [registeredEmail, setRegisteredEmail] = useState("");
@@ -61,10 +61,10 @@ export function WeeklyReportSection() {
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
             <Mail className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-            Weekly Report ({report.weekKey})
+            {t("weeklyReport.title")} ({report.weekKey})
           </h2>
           <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            Range: {report.rangeStart} to {report.rangeEnd} · Registered email: {registeredEmail}
+            {report.rangeStart} – {report.rangeEnd} · {registeredEmail}
           </p>
         </div>
         <button
@@ -75,7 +75,7 @@ export function WeeklyReportSection() {
           style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
         >
           <Send className="h-4 w-4" aria-hidden="true" />
-          {sending ? "Sending..." : "Email Report Now"}
+          {sending ? t("weeklyReport.sendingBtn") : t("weeklyReport.emailReportBtn")}
         </button>
       </div>
 

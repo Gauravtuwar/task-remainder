@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Bell,
   Download,
+  Globe,
   LogOut,
   Palette,
   Play,
@@ -17,6 +18,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type {
+  AppLanguage,
   FontScale,
   SeasonCalendar,
   SeasonId,
@@ -27,6 +29,12 @@ import { AppShell } from "@/components/AppShell";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { SeasonIcon } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
+import {
+  formatLocalizedDate,
+  LANGUAGE_OPTIONS,
+  translateDayName,
+  translateSeasonInfo,
+} from "@/lib/i18n";
 import { SEASON_THEMES } from "@/lib/seasons";
 import { playNotificationSound, SOUND_OPTIONS } from "@/lib/sound";
 import { readResponseJson } from "@/lib/http";
@@ -59,8 +67,17 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { user, setUser, refreshUser, updatePreferencesState, capabilities, showToast } =
-    useSeasona();
+  const {
+    user,
+    setUser,
+    refreshUser,
+    updatePreferencesState,
+    language,
+    setLanguage,
+    t,
+    capabilities,
+    showToast,
+  } = useSeasona();
 
   const [fullName, setFullName] = useState(user?.profile.fullName || "");
   const [bio, setBio] = useState(user?.profile.bio || "");
@@ -288,11 +305,60 @@ export default function SettingsPage() {
     <AppShell>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-extrabold sm:text-3xl">Settings &amp; Personalization</h1>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{t("settings.pageTitle")}</h1>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            Customize your seasonal experience, accessibility, reminders, calendar sync, and account security.
+            {t("settings.pageSubtitle")}
           </p>
         </div>
+
+        {/* App Language */}
+        <section
+          className="rounded-2xl border p-6"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex items-center gap-2.5">
+            <Globe className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
+            <h2 className="text-lg font-bold">{t("settings.languageSectionTitle")}</h2>
+          </div>
+          <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+            {t("settings.languageSectionDesc")}
+          </p>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 sm:items-end">
+            <div>
+              <label htmlFor="app-language" className="mb-1 block text-sm font-semibold">
+                {t("settings.languageLabel")}
+              </label>
+              <select
+                id="app-language"
+                value={language}
+                onChange={async (e) => {
+                  const nextLang = e.target.value as AppLanguage;
+                  await setLanguage(nextLang);
+                  const chosen = LANGUAGE_OPTIONS.find((l) => l.id === nextLang);
+                  const msg =
+                    nextLang === "hi"
+                      ? `भाषा बदलकर ${chosen?.displayLabel || "हिन्दी"} की गई।`
+                      : nextLang === "mr"
+                        ? `भाषा बदलून ${chosen?.displayLabel || "मराठी"} केली.`
+                        : `Language updated to ${chosen?.displayLabel || "English"}.`;
+                  showToast(msg);
+                }}
+                className="min-h-[44px] w-full rounded-xl border px-3 text-sm font-medium"
+                style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.displayLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+              {t("settings.languageHelper")}
+            </p>
+          </div>
+        </section>
 
         {/* 1. Seasonal Appearance */}
         <section
@@ -301,13 +367,13 @@ export default function SettingsPage() {
         >
           <div className="flex items-center gap-2.5">
             <Palette className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-            <h2 className="text-lg font-bold">Seasonal Theme &amp; Calendar</h2>
+            <h2 className="text-lg font-bold">{t("settings.seasonalTitle")}</h2>
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="theme-mode" className="mb-1 block text-sm font-semibold">
-                Theme switching mode
+                {t("settings.themeModeLabel")}
               </label>
               <select
                 id="theme-mode"
@@ -318,14 +384,14 @@ export default function SettingsPage() {
                 className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="auto">Automatic (based on date &amp; region)</option>
-                <option value="manual">Manual season selection</option>
+                <option value="auto">{t("settings.themeModeAuto")}</option>
+                <option value="manual">{t("settings.themeModeManual")}</option>
               </select>
             </div>
 
             <div>
               <label htmlFor="season-cal" className="mb-1 block text-sm font-semibold">
-                Regional seasonal calendar
+                {t("settings.calendarLabel")}
               </label>
               <select
                 id="season-cal"
@@ -336,10 +402,10 @@ export default function SettingsPage() {
                 className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="auto">Auto-detect from time zone</option>
-                <option value="indian">Indian Seasonal Calendar (Vasant, Grishma, Varsha, Shishira)</option>
-                <option value="northern">Northern Hemisphere</option>
-                <option value="southern">Southern Hemisphere</option>
+                <option value="auto">{t("settings.calendarAuto")}</option>
+                <option value="indian">{t("settings.calendarIndian")}</option>
+                <option value="northern">{t("settings.calendarNorthern")}</option>
+                <option value="southern">{t("settings.calendarSouthern")}</option>
               </select>
             </div>
           </div>
@@ -347,6 +413,7 @@ export default function SettingsPage() {
           <div className="mt-4 grid gap-3 sm:grid-cols-4">
             {(Object.keys(SEASON_THEMES) as SeasonId[]).map((s) => {
               const selected = prefs.themeMode === "manual" && prefs.manualSeason === s;
+              const sInfo = translateSeasonInfo(language, s);
               return (
                 <button
                   key={s}
@@ -360,10 +427,10 @@ export default function SettingsPage() {
                 >
                   <div className="flex items-center gap-2 font-bold text-sm">
                     <SeasonIcon season={s} className="h-4 w-4" />
-                    <span>{SEASON_THEMES[s].name}</span>
+                    <span>{sInfo.name}</span>
                   </div>
                   <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                    {SEASON_THEMES[s].indianName}
+                    {sInfo.indianName}
                   </p>
                 </button>
               );
@@ -378,14 +445,14 @@ export default function SettingsPage() {
         >
           <div className="flex items-center gap-2.5">
             <Sliders className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-            <h2 className="text-lg font-bold">Easy Mode &amp; Accessibility</h2>
+            <h2 className="text-lg font-bold">{t("settings.accessibilityTitle")}</h2>
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3.5" style={{ borderColor: "var(--border-subtle)" }}>
               <div>
-                <span className="block text-sm font-bold">Easy Mode</span>
-                <span className="text-xs" style={{ color: "var(--text-muted)" }}>Larger UI &amp; simpler nav</span>
+                <span className="block text-sm font-bold">{t("settings.easyModeLabel")}</span>
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>{t("settings.easyModeHint")}</span>
               </div>
               <input
                 type="checkbox"
@@ -398,8 +465,8 @@ export default function SettingsPage() {
 
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3.5" style={{ borderColor: "var(--border-subtle)" }}>
               <div>
-                <span className="block text-sm font-bold">High Contrast</span>
-                <span className="text-xs" style={{ color: "var(--text-muted)" }}>Sharper borders &amp; text</span>
+                <span className="block text-sm font-bold">{t("settings.highContrastLabel")}</span>
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>{t("settings.highContrastHint")}</span>
               </div>
               <input
                 type="checkbox"
@@ -412,8 +479,8 @@ export default function SettingsPage() {
 
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3.5" style={{ borderColor: "var(--border-subtle)" }}>
               <div>
-                <span className="block text-sm font-bold">Reduced Motion</span>
-                <span className="text-xs" style={{ color: "var(--text-muted)" }}>Pause seasonal particles</span>
+                <span className="block text-sm font-bold">{t("settings.reducedMotionLabel")}</span>
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>{t("settings.reducedMotionHint")}</span>
               </div>
               <input
                 type="checkbox"
@@ -426,7 +493,7 @@ export default function SettingsPage() {
 
             <div className="rounded-xl border p-3.5" style={{ borderColor: "var(--border-subtle)" }}>
               <label htmlFor="font-scale" className="block text-sm font-bold">
-                Font size
+                {t("settings.fontSizeLabel")}
               </label>
               <select
                 id="font-scale"
@@ -435,10 +502,10 @@ export default function SettingsPage() {
                 className="mt-1.5 min-h-[38px] w-full rounded-lg border px-2 text-xs font-semibold"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="small">Compact</option>
-                <option value="medium">Standard</option>
-                <option value="large">Large</option>
-                <option value="xlarge">Extra Large</option>
+                <option value="small">{t("settings.fontSmall")}</option>
+                <option value="medium">{t("settings.fontMedium")}</option>
+                <option value="large">{t("settings.fontLarge")}</option>
+                <option value="xlarge">{t("settings.fontXlarge")}</option>
               </select>
             </div>
           </div>
@@ -451,13 +518,13 @@ export default function SettingsPage() {
         >
           <div className="flex items-center gap-2.5">
             <Bell className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-            <h2 className="text-lg font-bold">Notifications &amp; Sound</h2>
+            <h2 className="text-lg font-bold">{t("settings.notifSectionTitle")}</h2>
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label htmlFor="sound-choice" className="mb-1 block text-sm font-semibold">
-                Notification chime
+                {t("settings.notifChimeLabel")}
               </label>
               <div className="flex gap-2">
                 <select
@@ -482,7 +549,7 @@ export default function SettingsPage() {
                   style={{ borderColor: "var(--border-strong)" }}
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Preview
+                  {t("common.preview")}
                 </button>
               </div>
             </div>
@@ -490,7 +557,7 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label htmlFor="sound-vol" className="text-sm font-semibold">
-                  Volume ({prefs.soundVolume}%)
+                  {t("settings.volumeLabel", { volume: prefs.soundVolume })}
                 </label>
                 <button
                   type="button"
@@ -499,7 +566,7 @@ export default function SettingsPage() {
                   style={{ color: "var(--accent)" }}
                 >
                   {prefs.soundEnabled ? <Volume2 className="h-4 w-4" aria-hidden="true" /> : <VolumeX className="h-4 w-4" aria-hidden="true" />}
-                  {prefs.soundEnabled ? "Sound On" : "Muted"}
+                  {prefs.soundEnabled ? t("settings.soundOn") : t("settings.soundMuted")}
                 </button>
               </div>
               <input
@@ -516,7 +583,7 @@ export default function SettingsPage() {
 
             <div>
               <label htmlFor="default-rem" className="mb-1 block text-sm font-semibold">
-                Default reminder timing
+                {t("settings.defaultReminderLabel")}
               </label>
               <select
                 id="default-rem"
@@ -527,21 +594,21 @@ export default function SettingsPage() {
                 className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value={0}>At task time</option>
-                <option value={5}>5 minutes before</option>
-                <option value={10}>10 minutes before</option>
-                <option value={15}>15 minutes before</option>
-                <option value={30}>30 minutes before</option>
-                <option value={60}>1 hour before</option>
+                <option value={0}>{t("settings.remAtTime")}</option>
+                <option value={5}>{t("settings.remMinsBefore", { mins: 5 })}</option>
+                <option value={10}>{t("settings.remMinsBefore", { mins: 10 })}</option>
+                <option value={15}>{t("settings.remMinsBefore", { mins: 15 })}</option>
+                <option value={30}>{t("settings.remMinsBefore", { mins: 30 })}</option>
+                <option value={60}>{t("settings.remHourBefore")}</option>
               </select>
             </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4" style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}>
             <div>
-              <p className="text-sm font-bold">Background Web Push Delivery</p>
+              <p className="text-sm font-bold">{t("settings.webPushTitle")}</p>
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                Receive reminders even when TASKER is closed (depends on browser permissions, OS settings, and VAPID keys).
+                {t("settings.webPushDesc")}
               </p>
             </div>
             <button
@@ -554,7 +621,7 @@ export default function SettingsPage() {
                 border: "1px solid var(--border-subtle)",
               }}
             >
-              {pushSubscribed ? "Disable Web Push" : "Enable Web Push"}
+              {pushSubscribed ? t("settings.disableWebPush") : t("settings.enableWebPush")}
             </button>
           </div>
 
@@ -564,7 +631,7 @@ export default function SettingsPage() {
 
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)" }}>
-              <span className="text-sm font-semibold">Morning Summary</span>
+              <span className="text-sm font-semibold">{t("settings.morningSummary")}</span>
               <input
                 type="checkbox"
                 checked={prefs.morningSummaryEnabled}
@@ -574,7 +641,7 @@ export default function SettingsPage() {
               />
             </label>
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)" }}>
-              <span className="text-sm font-semibold">Evening Summary</span>
+              <span className="text-sm font-semibold">{t("settings.eveningSummary")}</span>
               <input
                 type="checkbox"
                 checked={prefs.eveningSummaryEnabled}
@@ -585,7 +652,7 @@ export default function SettingsPage() {
             </label>
             <div>
               <label htmlFor="week-start" className="mb-1 block text-xs font-semibold">
-                Calendar week starts on
+                {t("settings.weekStartsOn")}
               </label>
               <select
                 id="week-start"
@@ -594,15 +661,15 @@ export default function SettingsPage() {
                 className="min-h-[40px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value={1}>Monday</option>
-                <option value={0}>Sunday</option>
+                <option value={1}>{translateDayName(language, 1)}</option>
+                <option value={0}>{translateDayName(language, 0)}</option>
               </select>
             </div>
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)" }}>
-              <span className="text-sm font-semibold">Weekly Productivity Email Report</span>
+              <span className="text-sm font-semibold">{t("settings.weeklyReportToggle")}</span>
               <input
                 type="checkbox"
                 checked={prefs.weeklyReportEnabled !== false}
@@ -613,7 +680,7 @@ export default function SettingsPage() {
             </label>
             <div>
               <label htmlFor="weekly-report-day" className="mb-1 block text-xs font-semibold">
-                Weekly email report day
+                {t("settings.weeklyReportDay")}
               </label>
               <select
                 id="weekly-report-day"
@@ -622,13 +689,11 @@ export default function SettingsPage() {
                 className="min-h-[40px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value={0}>Sunday</option>
-                <option value={1}>Monday</option>
-                <option value={2}>Tuesday</option>
-                <option value={3}>Wednesday</option>
-                <option value={4}>Thursday</option>
-                <option value={5}>Friday</option>
-                <option value={6}>Saturday</option>
+                {[0, 1, 2, 3, 4, 5, 6].map((dayIdx) => (
+                  <option key={dayIdx} value={dayIdx}>
+                    {translateDayName(language, dayIdx)}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -641,13 +706,13 @@ export default function SettingsPage() {
         >
           <div className="flex items-center gap-2.5">
             <User className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-            <h2 className="text-lg font-bold">Profile &amp; Time Zone</h2>
+            <h2 className="text-lg font-bold">{t("settings.profileSectionTitle")}</h2>
           </div>
 
           <form onSubmit={handleSaveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="set-name" className="mb-1 block text-sm font-semibold">
-                Full name
+                {t("settings.fullNameLabel")}
               </label>
               <input
                 id="set-name"
@@ -662,7 +727,7 @@ export default function SettingsPage() {
 
             <div>
               <label htmlFor="set-tz" className="mb-1 block text-sm font-semibold">
-                Time zone
+                {t("settings.timezoneLabel")}
               </label>
               <select
                 id="set-tz"
@@ -682,14 +747,14 @@ export default function SettingsPage() {
 
             <div>
               <label htmlFor="set-loc" className="mb-1 block text-sm font-semibold">
-                City / Region label
+                {t("settings.locationLabel")}
               </label>
               <input
                 id="set-loc"
                 type="text"
                 value={locationLabel}
                 onChange={(e) => setLocationLabel(e.target.value)}
-                placeholder="e.g., Bengaluru, India"
+                placeholder={t("settings.locationPlaceholder")}
                 className="min-h-[44px] w-full rounded-xl border px-3.5 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               />
@@ -697,14 +762,14 @@ export default function SettingsPage() {
 
             <div>
               <label htmlFor="set-bio" className="mb-1 block text-sm font-semibold">
-                Short bio or focus note
+                {t("settings.bioLabel")}
               </label>
               <input
                 id="set-bio"
                 type="text"
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                placeholder="What helps you have a calm, productive day?"
+                placeholder={t("settings.bioPlaceholder")}
                 className="min-h-[44px] w-full rounded-xl border px-3.5 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               />
@@ -717,7 +782,7 @@ export default function SettingsPage() {
                 className="min-h-[44px] rounded-xl px-5 py-2 text-sm font-semibold"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                {savingProfile ? "Saving..." : "Save Profile"}
+                {savingProfile ? t("common.saving") : t("settings.saveProfileBtn")}
               </button>
             </div>
           </form>
@@ -731,18 +796,18 @@ export default function SettingsPage() {
           >
             <div className="flex items-center gap-2.5">
               <Shield className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              <h2 className="text-lg font-bold">Account Security</h2>
+              <h2 className="text-lg font-bold">{t("settings.securityTitle")}</h2>
             </div>
 
             {user.authProvider === "google" ? (
               <p className="mt-3 text-sm" style={{ color: "var(--text-secondary)" }}>
-                Signed in via Google OAuth. Password management is handled through your Google account.
+                {t("settings.googleSecurityNote")}
               </p>
             ) : (
               <form onSubmit={handleChangePassword} className="mt-4 space-y-3">
                 <div>
                   <label htmlFor="cur-pw" className="mb-1 block text-xs font-semibold">
-                    Current password
+                    {t("settings.currentPassword")}
                   </label>
                   <input
                     id="cur-pw"
@@ -756,7 +821,7 @@ export default function SettingsPage() {
                 </div>
                 <div>
                   <label htmlFor="new-pw" className="mb-1 block text-xs font-semibold">
-                    New password
+                    {t("settings.newPassword")}
                   </label>
                   <input
                     id="new-pw"
@@ -771,7 +836,7 @@ export default function SettingsPage() {
                 </div>
                 <div>
                   <label htmlFor="conf-pw" className="mb-1 block text-xs font-semibold">
-                    Confirm new password
+                    {t("settings.confirmNewPassword")}
                   </label>
                   <input
                     id="conf-pw"
@@ -790,7 +855,7 @@ export default function SettingsPage() {
                   className="min-h-[42px] rounded-xl border px-4 py-2 text-xs font-semibold"
                   style={{ borderColor: "var(--border-strong)" }}
                 >
-                  Change Password
+                  {t("settings.changePasswordBtn")}
                 </button>
               </form>
             )}
@@ -804,10 +869,10 @@ export default function SettingsPage() {
             <div>
               <div className="flex items-center gap-2.5">
                 <Download className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                <h2 className="text-lg font-bold">Data Export &amp; Calendar Sync</h2>
+                <h2 className="text-lg font-bold">{t("settings.exportTitle")}</h2>
               </div>
               <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-                Download your tasks, notes, and routines anytime, or manage Google &amp; Apple Calendar sync on the Calendar page.
+                {t("settings.exportDesc")}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <a
@@ -815,57 +880,59 @@ export default function SettingsPage() {
                   className="inline-flex min-h-[40px] items-center rounded-xl border px-3.5 text-xs font-semibold"
                   style={{ borderColor: "var(--border-strong)" }}
                 >
-                  Export JSON
+                  {t("settings.exportJson")}
                 </a>
                 <a
                   href="/api/calendar/export?format=csv"
                   className="inline-flex min-h-[40px] items-center rounded-xl border px-3.5 text-xs font-semibold"
                   style={{ borderColor: "var(--border-strong)" }}
                 >
-                  Export CSV
+                  {t("settings.exportCsv")}
                 </a>
                 <a
                   href="/api/calendar/export?format=ics"
                   className="inline-flex min-h-[40px] items-center rounded-xl border px-3.5 text-xs font-semibold"
                   style={{ borderColor: "var(--border-strong)" }}
                 >
-                  Export .ICS
+                  {t("settings.exportIcs")}
                 </a>
                 <Link
                   href="/calendar"
                   className="inline-flex min-h-[40px] items-center rounded-xl px-3.5 text-xs font-semibold"
                   style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
                 >
-                  Calendar Connections &rarr;
+                  {t("settings.calendarConnections")}
                 </Link>
                 <Link
                   href="/widget"
                   className="inline-flex min-h-[40px] items-center rounded-xl border px-3.5 text-xs font-semibold"
                   style={{ borderColor: "var(--border-strong)" }}
                 >
-                  Open Smart Widget &rarr;
+                  {t("settings.openWidget")}
                 </Link>
               </div>
               <p className="mt-2.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                Install TASKER as a PWA on Android, iPhone (Share &rarr; Add to Home Screen), Windows, or macOS to pin the Smart Widget view.
+                {t("settings.pwaInstallHint")}
               </p>
             </div>
 
             <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold">Active Devices ({activeDevices.length}/4)</h3>
+                <h3 className="text-sm font-bold">
+                  {t("settings.activeDevicesTitle", { count: activeDevices.length })}
+                </h3>
                 <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Auto-logout after 7d inactivity or 15d max
+                  {t("settings.autoLogoutHint")}
                 </span>
               </div>
               <div className="mt-3 space-y-2">
                 {devicesLoading ? (
                   <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    Loading active devices...
+                    {t("settings.loadingDevices")}
                   </p>
                 ) : activeDevices.length === 0 ? (
                   <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    No active session list available.
+                    {t("settings.noDevices")}
                   </p>
                 ) : (
                   activeDevices.map((device) => (
@@ -888,13 +955,18 @@ export default function SettingsPage() {
                                 color: "var(--accent)",
                               }}
                             >
-                              This device
+                              {t("settings.thisDevice")}
                             </span>
                           )}
                         </div>
                         <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          Last active {new Date(device.lastActivityAt).toLocaleDateString()} · Expires{" "}
-                          {new Date(device.expiresAt).toLocaleDateString()}
+                          {t("settings.lastActive", {
+                            date: formatLocalizedDate(language, device.lastActivityAt),
+                          })}{" "}
+                          ·{" "}
+                          {t("settings.expiresAt", {
+                            date: formatLocalizedDate(language, device.expiresAt),
+                          })}
                         </p>
                       </div>
                       <button
@@ -904,7 +976,7 @@ export default function SettingsPage() {
                         className="min-h-[36px] shrink-0 rounded-lg border px-3 text-[11px] font-semibold disabled:opacity-50"
                         style={{ borderColor: "var(--border-strong)" }}
                       >
-                        {revokingSessionId === device.id ? "Signing out..." : "Sign out"}
+                        {revokingSessionId === device.id ? t("common.signingOut") : t("common.signOut")}
                       </button>
                     </div>
                   ))
@@ -913,7 +985,7 @@ export default function SettingsPage() {
             </div>
 
             <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-              <h3 className="text-sm font-bold">Account Controls</h3>
+              <h3 className="text-sm font-bold">{t("settings.accountControlsTitle")}</h3>
               <div className="mt-3 flex flex-wrap gap-3">
                 <button
                   type="button"
@@ -922,7 +994,7 @@ export default function SettingsPage() {
                   style={{ borderColor: "var(--border-strong)" }}
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
-                  Sign out
+                  {t("common.signOut")}
                 </button>
                 <button
                   type="button"
@@ -930,7 +1002,7 @@ export default function SettingsPage() {
                   className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-4 text-xs font-semibold text-red-800"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  Delete Account
+                  {t("settings.deleteAccountBtn")}
                 </button>
               </div>
             </div>
@@ -946,10 +1018,10 @@ export default function SettingsPage() {
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
       >
         <h1 id="del-acc-title" className="text-lg font-bold text-red-800">
-          Delete your TASKER account?
+          {t("settings.deleteDialogTitle")}
         </h1>
         <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
-          This permanently removes your profile, tasks, reminders, routines, and notes. This action cannot be undone.
+          {t("settings.deleteDialogDesc")}
         </p>
         <div className="mt-6 flex justify-end gap-3">
           <button
@@ -959,14 +1031,14 @@ export default function SettingsPage() {
             className="min-h-[44px] rounded-xl border px-4 text-sm font-semibold"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            Keep Account
+            {t("settings.keepAccountBtn")}
           </button>
           <button
             type="button"
             onClick={handleDeleteAccount}
             className="min-h-[44px] rounded-xl bg-red-700 px-4 text-sm font-semibold text-white"
           >
-            Delete Permanently
+            {t("settings.deletePermanentBtn")}
           </button>
         </div>
       </dialog>

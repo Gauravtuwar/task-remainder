@@ -337,6 +337,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
       weather_lon DOUBLE PRECISION,
       weekly_report_enabled BOOLEAN NOT NULL DEFAULT true,
       weekly_report_day INTEGER NOT NULL DEFAULT 0,
+      language TEXT NOT NULL DEFAULT 'en',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -616,6 +617,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
     ALTER TABLE profiles ADD COLUMN IF NOT EXISTS referral_code TEXT;
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS weekly_report_enabled BOOLEAN NOT NULL DEFAULT true;
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS weekly_report_day INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en';
     ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_activity_at TEXT;
 
     CREATE INDEX IF NOT EXISTS idx_tasks_user_date ON tasks(user_id, scheduled_date);

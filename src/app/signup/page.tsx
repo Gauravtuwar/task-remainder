@@ -25,7 +25,7 @@ function getPasswordStrength(pw: string): { score: number; label: string; color:
 function SignupFormInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const { activeSeason, refreshUser, capabilities } = useSeasona();
+  const { activeSeason, refreshUser, capabilities, t } = useSeasona();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -202,9 +202,9 @@ function SignupFormInner() {
             </div>
           ) : (
             <>
-              <h1 className="text-2xl font-bold">Create your TASKER account</h1>
+              <h1 className="text-2xl font-bold">{t("auth.createAccountTitle")}</h1>
               <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-                Simple, calm daily planning tailored to your rhythm.
+                {t("auth.createAccountSubtitle")}
               </p>
 
               {error && (
@@ -219,7 +219,7 @@ function SignupFormInner() {
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                 <div>
                   <label htmlFor="signup-name" className="mb-1 block text-sm font-semibold">
-                    Full name
+                    {t("auth.fullNameLabel")}
                   </label>
                   <input
                     id="signup-name"
@@ -237,7 +237,7 @@ function SignupFormInner() {
 
                 <div>
                   <label htmlFor="signup-email" className="mb-1 block text-sm font-semibold">
-                    Email address
+                    {t("auth.emailLabel")}
                   </label>
                   <input
                     id="signup-email"
@@ -256,7 +256,7 @@ function SignupFormInner() {
 
                 <div>
                   <label htmlFor="signup-password" className="mb-1 block text-sm font-semibold">
-                    Password
+                    {t("auth.passwordLabel")}
                   </label>
                   <p id="pw-rules" className="mb-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
                     At least 8 characters with uppercase, lowercase, number, and special character.
@@ -307,7 +307,7 @@ function SignupFormInner() {
 
                 <div>
                   <label htmlFor="signup-confirm" className="mb-1 block text-sm font-semibold">
-                    Confirm password
+                    {t("auth.confirmPasswordLabel")}
                   </label>
                   <input
                     id="signup-confirm"
@@ -332,13 +332,13 @@ function SignupFormInner() {
                     style={{ accentColor: "var(--accent)" }}
                   />
                   <span>
-                    I agree to the{" "}
+                    {t("auth.acceptTermsText")}{" "}
                     <Link href="/terms" className="font-semibold underline" style={{ color: "var(--accent)" }}>
-                      Terms & Conditions
+                      {t("auth.termsLink")}
                     </Link>{" "}
-                    and{" "}
+                    {t("auth.andText")}{" "}
                     <Link href="/privacy" className="font-semibold underline" style={{ color: "var(--accent)" }}>
-                      Privacy Policy
+                      {t("auth.privacyLink")}
                     </Link>
                     .
                   </span>
@@ -351,14 +351,14 @@ function SignupFormInner() {
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
                   {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  {loading ? "Creating account..." : "Create account"}
+                  {loading ? t("auth.creatingBtn") : t("auth.createAccountBtn")}
                 </button>
               </form>
 
               <div className="my-5 flex items-center gap-3">
                 <div className="h-px flex-1" style={{ backgroundColor: "var(--border-subtle)" }} />
                 <span className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-                  OR
+                  {t("auth.orDivider")}
                 </span>
                 <div className="h-px flex-1" style={{ backgroundColor: "var(--border-subtle)" }} />
               </div>
@@ -374,7 +374,7 @@ function SignupFormInner() {
                   <path fill="#FBBC05" d="M5.535 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62h-4.01a11.99 11.99 0 0 0 0 10.76l4.01-3.14z" />
                   <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0 7.565 0 3.515 2.7 1.525 6.62l4.01 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
                 </svg>
-                Continue with Google
+                {t("auth.continueGoogle")}
               </a>
               {!capabilities.googleOAuthConfigured && (
                 <p className="mt-2 text-center text-xs" style={{ color: "var(--text-muted)" }}>
@@ -383,9 +383,9 @@ function SignupFormInner() {
               )}
 
               <p className="mt-6 text-center text-sm" style={{ color: "var(--text-secondary)" }}>
-                Already have an account?{" "}
+                {t("auth.alreadyHaveAccount")}{" "}
                 <Link href="/login" className="font-bold underline" style={{ color: "var(--accent)" }}>
-                  Log in
+                  {t("landing.logIn")}
                 </Link>
               </p>
             </>

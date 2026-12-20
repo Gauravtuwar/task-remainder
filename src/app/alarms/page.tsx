@@ -36,12 +36,30 @@ import {
 } from "@/lib/alarms";
 import { getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
 import { isVibrationSupported } from "@/lib/haptics";
+import { translateDayName } from "@/lib/i18n";
 import { readResponseJson } from "@/lib/http";
+
+function getToneTranslationKey(id: AlarmRingtoneId): string {
+  switch (id) {
+    case "default":
+      return "alarms.toneDefault";
+    case "bell-tower":
+      return "alarms.toneBellTower";
+    case "rooster-morning":
+      return "alarms.toneRooster";
+    case "crystal-chime":
+      return "alarms.toneCrystal";
+    case "gentle-breeze":
+      return "alarms.toneBreeze";
+    case "custom":
+      return "alarms.toneCustom";
+  }
+}
 
 function AlarmsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, capabilities, showToast, triggerAlarmPreview } = useSeasona();
+  const { user, capabilities, showToast, triggerAlarmPreview, language, t } = useSeasona();
 
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = getTodayDateString(tz);
@@ -347,10 +365,10 @@ function AlarmsPageInner() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <AlarmClock className="h-7 w-7 shrink-0" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Alarms &amp; Wake-Up Reminders
+              {t("alarms.pageTitle")}
             </h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Full-screen wake-up alarms, playful animated bird alerts, ringtones, vibration, and task-linked reminders.
+              {t("alarms.pageSubtitle")}
             </p>
           </div>
 
@@ -361,13 +379,13 @@ function AlarmsPageInner() {
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            New Alarm
+            {t("alarms.newAlarmBtn")}
           </button>
         </div>
 
         {/* Next Alarm Countdown Banner */}
         <section
-          aria-label="Next scheduled alarm"
+          aria-label={t("alarms.nextAlarmLabel")}
           className="rounded-3xl border p-5 sm:p-6"
           style={{
             background: "var(--hero-gradient)",
@@ -378,7 +396,7 @@ function AlarmsPageInner() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
-                Next Upcoming Alarm
+                {t("alarms.nextAlarmLabel")}
               </p>
               {nextAlarm ? (
                 <>
@@ -406,7 +424,7 @@ function AlarmsPageInner() {
                 </>
               ) : (
                 <p className="mt-1 text-base font-bold" style={{ color: "var(--text-secondary)" }}>
-                  No active alarms scheduled yet. Create an alarm below to get started.
+                  {t("alarms.noActiveAlarms")}
                 </p>
               )}
             </div>
@@ -420,7 +438,7 @@ function AlarmsPageInner() {
                   style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
                 >
                   <Play className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  Preview Full-Screen Alarm
+                  {t("alarms.previewFullScreen")}
                 </button>
               )}
             </div>
@@ -431,7 +449,7 @@ function AlarmsPageInner() {
         {formOpen && (
           <form
             onSubmit={handleSaveAlarm}
-            aria-label={editingAlarm ? "Edit alarm form" : "Create alarm form"}
+            aria-label={editingAlarm ? t("alarms.editAlarmTitle") : t("alarms.createAlarmTitle")}
             className="rounded-3xl border p-5 sm:p-6"
             style={{
               backgroundColor: "var(--bg-surface)",
@@ -441,7 +459,7 @@ function AlarmsPageInner() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-subtle)" }}>
               <h2 className="text-lg font-extrabold">
-                {editingAlarm ? "Edit Alarm" : "Create New Alarm"}
+                {editingAlarm ? t("alarms.editAlarmTitle") : t("alarms.createAlarmTitle")}
               </h2>
               <button
                 type="button"
@@ -453,7 +471,7 @@ function AlarmsPageInner() {
                 className="rounded-xl border px-3 py-1.5 text-xs font-semibold"
                 style={{ borderColor: "var(--border-subtle)" }}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
             </div>
 
@@ -522,7 +540,7 @@ function AlarmsPageInner() {
               {/* Repeat Schedule */}
               <div>
                 <label htmlFor="alarm-repeat" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                  Repeat Schedule
+                  {t("alarms.repeatLabel")}
                 </label>
                 <select
                   id="alarm-repeat"
@@ -531,18 +549,18 @@ function AlarmsPageInner() {
                   className="min-h-[44px] w-full rounded-xl border px-3 text-sm font-semibold"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
-                  <option value="once">Once (Specific Date)</option>
-                  <option value="daily">Daily</option>
-                  <option value="weekdays">Weekdays (Mon–Fri)</option>
-                  <option value="weekends">Weekends (Sat–Sun)</option>
-                  <option value="custom">Custom Days</option>
+                  <option value="once">{t("alarms.repeatOnce")}</option>
+                  <option value="daily">{t("alarms.repeatDaily")}</option>
+                  <option value="weekdays">{t("alarms.repeatWeekdays")}</option>
+                  <option value="weekends">{t("alarms.repeatWeekends")}</option>
+                  <option value="custom">{t("alarms.repeatCustom")}</option>
                 </select>
               </div>
 
               {repeatType === "once" && (
                 <div>
                   <label htmlFor="alarm-date" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                    Alarm Date
+                    {t("alarms.dateLabel")}
                   </label>
                   <input
                     id="alarm-date"
@@ -559,7 +577,7 @@ function AlarmsPageInner() {
               {repeatType === "custom" && (
                 <div className="md:col-span-2">
                   <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                    Choose Repeat Days
+                    {t("alarms.selectDaysLabel")}
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {WEEKDAY_LABELS.map((w) => {
@@ -576,7 +594,7 @@ function AlarmsPageInner() {
                             color: active ? "var(--accent-contrast)" : "var(--text-primary)",
                           }}
                         >
-                          {w.short}
+                          {translateDayName(language, w.day, true)}
                         </button>
                       );
                     })}
@@ -587,7 +605,7 @@ function AlarmsPageInner() {
               {/* Title & Description */}
               <div>
                 <label htmlFor="alarm-title" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                  Alarm Title
+                  {t("alarms.alarmTitleLabel")}
                 </label>
                 <input
                   id="alarm-title"
@@ -595,7 +613,7 @@ function AlarmsPageInner() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Wake up & hydrate"
+                  placeholder={t("alarms.alarmTitlePlaceholder")}
                   className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 />
@@ -603,7 +621,7 @@ function AlarmsPageInner() {
 
               <div>
                 <label htmlFor="alarm-task-link" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                  Link Existing Task (Optional)
+                  {t("alarms.linkedTaskLabel")}
                 </label>
                 <select
                   id="alarm-task-link"
@@ -612,7 +630,7 @@ function AlarmsPageInner() {
                   className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
-                  <option value="">No linked task</option>
+                  <option value="">{t("alarms.noLinkedTask")}</option>
                   {tasks.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.title} ({t.scheduledDate})
@@ -639,7 +657,7 @@ function AlarmsPageInner() {
               {/* Ringtone Picker & Custom Authorized Upload */}
               <div className="md:col-span-2">
                 <label htmlFor="alarm-ringtone" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                  Ringtone Sound
+                  {t("alarms.ringtoneLabel")}
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
@@ -651,7 +669,7 @@ function AlarmsPageInner() {
                   >
                     {ALARM_RINGTONES.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.label}
+                        {t(getToneTranslationKey(r.id))}
                         {r.id === "custom" && customRingtoneName ? ` (${customRingtoneName})` : ""}
                       </option>
                     ))}
@@ -666,12 +684,12 @@ function AlarmsPageInner() {
                     {previewingSound ? (
                       <>
                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                        Stop
+                        {t("common.stop")}
                       </>
                     ) : (
                       <>
                         <Music className="h-3.5 w-3.5" aria-hidden="true" />
-                        Preview
+                        {t("common.preview")}
                       </>
                     )}
                   </button>
@@ -681,7 +699,7 @@ function AlarmsPageInner() {
                     style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface-soft)" }}
                   >
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    {uploadingAudio ? "Uploading..." : "Upload Audio (.mp3/.wav/.m4a)"}
+                    {uploadingAudio ? t("alarms.uploadingBtn") : t("alarms.uploadAudioBtn")}
                     <input
                       type="file"
                       accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*"
@@ -693,11 +711,11 @@ function AlarmsPageInner() {
                 </div>
                 {ringtone === "custom" && customRingtoneName && customRingtoneUrl && (
                   <p className="mt-1.5 text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                    Selected custom audio: {customRingtoneName}
+                    {t("alarms.selectedCustomAudio", { name: customRingtoneName })}
                   </p>
                 )}
                 <p className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Uses TASKER&apos;s built-in carillon Bell Tower chime by default (never relies on embedded YouTube). Upload your own `.mp3`, `.wav`, `.m4a`, `.aac`, or `.ogg` track if you wish to use custom audio.
+                  {t("alarms.ringtoneHelper")}
                 </p>
               </div>
 
@@ -712,12 +730,10 @@ function AlarmsPageInner() {
                     style={{ accentColor: "var(--accent)" }}
                   />
                   <Vibrate className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  Enable gentle haptic vibration when ringing
+                  {t("alarms.vibrationLabel")}
                 </label>
                 <p className="mt-0.5 pl-6 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  {vibSupported
-                    ? "Vibration API supported in this browser."
-                    : "Not supported in this browser/device (for example iOS Safari or desktop without vibration hardware)."}
+                  {vibSupported ? t("alarms.vibSupportedText") : t("alarms.vibUnsupportedText")}
                 </p>
               </div>
             </div>
@@ -730,7 +746,7 @@ function AlarmsPageInner() {
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                {saving ? "Saving..." : editingAlarm ? "Save Changes" : "Save Alarm"}
+                {saving ? t("common.saving") : editingAlarm ? t("alarms.updateAlarmBtn") : t("alarms.saveAlarmBtn")}
               </button>
             </div>
           </form>
@@ -749,16 +765,15 @@ function AlarmsPageInner() {
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
               <AlarmClock className="mx-auto h-9 w-9" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              <h2 className="mt-3 text-base font-bold">No alarms created yet</h2>
+              <h2 className="mt-3 text-base font-bold">{t("alarms.noAlarmsTitle")}</h2>
               <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-                Set a wake-up alarm or task-linked reminder with our animated morning rooster, custom sound, and snooze controls.
+                {t("alarms.noAlarmsDesc")}
               </p>
             </div>
           ) : (
             alarms.map((alarm) => {
               const parts = format12HourParts(alarm.alarmTime);
-              const toneLabel =
-                ALARM_RINGTONES.find((r) => r.id === alarm.ringtone)?.label || alarm.ringtone;
+              const toneLabel = t(getToneTranslationKey(alarm.ringtone));
               return (
                 <article
                   key={alarm.id}
@@ -837,7 +852,7 @@ function AlarmsPageInner() {
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
                       <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                      Test Ring
+                      {t("alarms.testRingBtn")}
                     </button>
 
                     <button
@@ -852,7 +867,7 @@ function AlarmsPageInner() {
                         color: alarm.isEnabled ? "var(--accent)" : "var(--text-muted)",
                       }}
                     >
-                      {alarm.isEnabled ? "On" : "Off"}
+                      {alarm.isEnabled ? t("common.on") : t("common.off")}
                     </button>
 
                     <button
@@ -903,7 +918,7 @@ function AlarmsPageInner() {
                 className="min-h-[36px] rounded-xl px-3 text-xs font-semibold"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                Enable Notifications
+                {t("alarms.browserNotifsBtn")}
               </button>
             )}
           </div>

@@ -1,9 +1,12 @@
 "use client";
 
+"use client";
+
 import React from "react";
 import { CloudRain, Flower2, Snowflake, Sun } from "lucide-react";
 import type { SeasonId } from "@/types/seasona";
-import { SEASON_THEMES } from "@/lib/seasons";
+import { translateSeasonInfo } from "@/lib/i18n";
+import { useSeasona } from "./SeasonaProvider";
 
 export function SeasonIcon({
   season,
@@ -25,7 +28,8 @@ export function SeasonIcon({
 }
 
 export function SeasonBadge({ season }: { season: SeasonId }) {
-  const meta = SEASON_THEMES[season];
+  const { language } = useSeasona();
+  const meta = translateSeasonInfo(language, season);
   return (
     <span
       className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"

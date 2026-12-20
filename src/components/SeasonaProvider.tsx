@@ -13,6 +13,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type {
   AlarmRecord,
+  AppLanguage,
   AuthenticatedSessionUser,
   NotificationRecord,
   SeasonCalendar,
@@ -28,6 +29,13 @@ const FullScreenAlarmModal = dynamic(
 import type { PublicCapabilities } from "@/lib/capabilities";
 import { detectSeasonForDate } from "@/lib/seasons";
 import { readResponseJson } from "@/lib/http";
+import {
+  getLocaleTag,
+  LANGUAGE_STORAGE_KEY,
+  normalizeAppLanguage,
+  translate,
+  type TranslationKey,
+} from "@/lib/i18n";
 import { matchesRoutePrefix, PRIVATE_APP_ROUTES } from "@/lib/seo";
 import { playNotificationSound, unlockAudioContext } from "@/lib/sound";
 import { BackgroundVideo } from "./BackgroundVideo";
@@ -56,6 +64,10 @@ interface SeasonaContextValue {
   previewSeason: SeasonId | null;
   setPreviewSeason: (season: SeasonId | null) => void;
   updatePreferencesState: (patch: Partial<UserPreferencesRecord>) => Promise<void>;
+  language: AppLanguage;
+  locale: string;
+  setLanguage: (language: AppLanguage) => Promise<void>;
+  t: (key: TranslationKey | string, vars?: Record<string, string | number>) => string;
   notifications: NotificationRecord[];
   unreadCount: number;
   bellRinging: boolean;
@@ -94,6 +106,7 @@ export function SeasonaProvider({
 }) {
   const router = useRouter();
   const [user, setUser] = useState<AuthenticatedSessionUser | null>(initialUser);
+  const [guestLanguage, setGuestLanguage] = useState<AppLanguage>("en");
   const [previewSeason, setPreviewSeason] = useState<SeasonId | null>(null);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -147,6 +160,27 @@ export function SeasonaProvider({
     return initialSeason;
   }, [previewSeason, user, initialSeason]);
 
+  const language: AppLanguage = user
+    ? normalizeAppLanguage(user.preferences.language)
+    : guestLanguage;
+  const locale = getLocaleTag(language);
+
+  const t = useCallback(
+    (key: TranslationKey | string, vars?: Record<string, string | number>) =>
+      translate(language, key, vars),
+    [language],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (saved) {
+      const normalized = normalizeAppLanguage(saved);
+      const timer = setTimeout(() => setGuestLanguage(normalized), 0);
+      return () => clearTimeout(timer);
+    }
+  }, []);
+
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-season", activeSeason);
@@ -154,7 +188,13 @@ export function SeasonaProvider({
     root.setAttribute("data-contrast", user?.preferences.highContrast ? "high" : "normal");
     root.setAttribute("data-font-scale", user?.preferences.fontScale || "medium");
     root.setAttribute("data-reduced-motion", user?.preferences.reducedMotion ? "true" : "false");
-  }, [activeSeason, user]);
+    root.setAttribute("lang", language);
+    try {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [activeSeason, user, language]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -356,6 +396,27 @@ export function SeasonaProvider({
     [user],
   );
 
+  const setLanguage = useCallback(
+    async (nextLang: AppLanguage) => {
+      const normalized = normalizeAppLanguage(nextLang);
+      setGuestLanguage(normalized);
+      if (typeof document !== "undefined") {
+        document.documentElement.setAttribute("lang", normalized);
+      }
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(LANGUAGE_STORAGE_KEY, normalized);
+        } catch {
+          // ignore
+        }
+      }
+      if (user) {
+        await updatePreferencesState({ language: normalized });
+      }
+    },
+    [user, updatePreferencesState],
+  );
+
   const markNotificationReadLocal = useCallback(async (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
@@ -510,6 +571,10 @@ export function SeasonaProvider({
       previewSeason,
       setPreviewSeason,
       updatePreferencesState,
+      language,
+      locale,
+      setLanguage,
+      t,
       notifications,
       unreadCount,
       bellRinging,
@@ -530,6 +595,10 @@ export function SeasonaProvider({
       activeSeason,
       previewSeason,
       updatePreferencesState,
+      language,
+      locale,
+      setLanguage,
+      t,
       notifications,
       unreadCount,
       bellRinging,

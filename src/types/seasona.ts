@@ -2,6 +2,7 @@ export type SeasonId = "summer" | "monsoon" | "winter" | "spring";
 export type ThemeMode = "auto" | "manual";
 export type SeasonCalendar = "auto" | "indian" | "northern" | "southern";
 export type FontScale = "small" | "medium" | "large" | "xlarge";
+export type AppLanguage = "en" | "hi" | "mr";
 export type SoundChoice =
   | "bell-song"
   | "soft-bell"
@@ -259,6 +260,7 @@ export interface UserPreferencesRecord {
   weatherLon: number | null;
   weeklyReportEnabled?: boolean;
   weeklyReportDay?: number;
+  language?: AppLanguage;
   createdAt: string;
   updatedAt: string;
 }

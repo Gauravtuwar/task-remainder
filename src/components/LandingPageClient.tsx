@@ -20,7 +20,7 @@ import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { useSeasona } from "@/components/SeasonaProvider";
 
 export function LandingPageClient() {
-  const { user, activeSeason, setPreviewSeason, canInstallApp, promptInstallApp } = useSeasona();
+  const { user, activeSeason, setPreviewSeason, canInstallApp, promptInstallApp, t } = useSeasona();
   const seasonMeta = SEASON_THEMES[activeSeason];
 
   return (
@@ -45,7 +45,7 @@ export function LandingPageClient() {
                 className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm sm:min-h-[44px] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                Open Dashboard
+                {t("landing.goToDashboard")}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             ) : (
@@ -55,14 +55,14 @@ export function LandingPageClient() {
                   className="inline-flex min-h-[42px] items-center whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold sm:min-h-[44px] sm:px-4 sm:text-sm"
                   style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface)" }}
                 >
-                  Log in
+                  {t("landing.logIn")}
                 </Link>
                 <Link
                   href="/signup"
                   className="inline-flex min-h-[42px] items-center gap-1 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm sm:min-h-[44px] sm:gap-1.5 sm:px-5 sm:text-sm"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
-                  Get Started
+                  {t("landing.getStarted")}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </>
@@ -89,10 +89,10 @@ export function LandingPageClient() {
             >
               <SeasonBadge season={activeSeason} />
               <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl">
-                Plan with purpose. Stay in sync. Make every day count.
+                {t("landing.heroTitle")}
               </h1>
               <p className="mt-4 max-w-2xl text-lg leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                TASKER is a calm, thoughtful daily task and schedule manager that naturally shifts with the seasons—from warm summer mornings to quiet monsoon evenings, crisp winter clarity, and fresh spring starts. Built to be effortless for students, professionals, parents, and seniors alike.
+                {t("landing.heroSubtitle")}
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">

@@ -21,6 +21,7 @@ import {
   triggerDismissHaptic,
   triggerSnoozeHaptic,
 } from "@/lib/haptics";
+import { useSeasona } from "./SeasonaProvider";
 import { WakeUpRooster } from "./WakeUpRooster";
 
 export function FullScreenAlarmModal({
@@ -36,6 +37,7 @@ export function FullScreenAlarmModal({
   onDismiss: () => Promise<void> | void;
   onCloseComplete: () => void;
 }) {
+  const { locale, t } = useSeasona();
   const [clockNow, setClockNow] = useState<Date>(() => new Date());
   const [modalStatus, setModalStatus] = useState<"ringing" | "dismissed" | "snoozed">(
     "ringing",
@@ -181,14 +183,14 @@ export function FullScreenAlarmModal({
     }
   };
 
-  const timeFormatted = new Intl.DateTimeFormat("en-US", {
+  const timeFormatted = new Intl.DateTimeFormat(locale, {
     timeZone: alarm.timezone || undefined,
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
   }).format(clockNow);
   const secondsStr = String(clockNow.getSeconds()).padStart(2, "0");
-  const dateFormatted = new Intl.DateTimeFormat("en-US", {
+  const dateFormatted = new Intl.DateTimeFormat(locale, {
     timeZone: alarm.timezone || undefined,
     weekday: "long",
     month: "short",
@@ -217,11 +219,11 @@ export function FullScreenAlarmModal({
           }}
         >
           <AlarmClock className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-          <span>TASKER Alarm</span>
+          <span>{t("alarms.modalBrandBadge")}</span>
           {alarm.vibrationEnabled && isVibrationSupported() && vibratingActive && (
             <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: "var(--accent)" }}>
               <Vibrate className="h-3.5 w-3.5" aria-hidden="true" />
-              Vibrating
+              {t("alarms.vibrating")}
             </span>
           )}
         </div>
@@ -235,7 +237,7 @@ export function FullScreenAlarmModal({
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Volume2 className="h-4 w-4" aria-hidden="true" />
-              Tap to Play Sound
+              {t("alarms.tapToPlaySound")}
             </button>
           ) : audioErrorMessage ? (
             <button
@@ -249,7 +251,7 @@ export function FullScreenAlarmModal({
               }}
             >
               <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-              Audio Failed · Retry
+              {t("alarms.audioFailedRetry")}
             </button>
           ) : (
             <span
@@ -262,19 +264,19 @@ export function FullScreenAlarmModal({
                 <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
               )}
               {isAudioLoading
-                ? "Loading Audio..."
+                ? t("alarms.loadingAudio")
                 : isPlayingAudio
                   ? alarm.ringtone === "custom" && alarm.customRingtoneName
-                    ? `Playing: ${alarm.customRingtoneName}`
-                    : "Ringtone Active"
-                  : "Sound Stopped"}
+                    ? t("alarms.playingCustom", { name: alarm.customRingtoneName })
+                    : t("alarms.ringtoneActive")
+                  : t("alarms.soundStopped")}
             </span>
           )}
 
           <button
             type="button"
             onClick={handleToggleFullscreen}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            aria-label={isFullscreen ? t("alarms.exitFullscreen") : t("alarms.enterFullscreen")}
             className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full border"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
@@ -332,14 +334,14 @@ export function FullScreenAlarmModal({
               color: "var(--text-primary)",
             }}
           >
-            Your browser paused automatic alarm audio.{" "}
+            {t("alarms.autoplayBlockedPrefix")}{" "}
             <button
               type="button"
               onClick={handleManualUnmute}
               className="font-extrabold underline"
               style={{ color: "var(--accent)" }}
             >
-              Tap here to enable &amp; play sound
+              {t("alarms.autoplayBlockedAction")}
             </button>
             .
           </div>
@@ -367,7 +369,7 @@ export function FullScreenAlarmModal({
               }}
             >
               <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Retry Uploaded Audio
+              {t("alarms.retryUploadedAudio")}
             </button>
           </div>
         )}
@@ -387,7 +389,7 @@ export function FullScreenAlarmModal({
             }}
           >
             <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            Open Task: {alarm.associatedTaskTitle}
+            {t("alarms.openTask", { title: alarm.associatedTaskTitle })}
           </Link>
         )}
       </div>
@@ -406,7 +408,7 @@ export function FullScreenAlarmModal({
             }}
           >
             <Clock className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
-            Snooze 5 min
+            {t("alarms.snooze5")}
           </button>
 
           <button
@@ -420,7 +422,7 @@ export function FullScreenAlarmModal({
             }}
           >
             <Clock className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
-            Snooze 10 min
+            {t("alarms.snooze10")}
           </button>
         </div>
 
@@ -435,7 +437,7 @@ export function FullScreenAlarmModal({
           }}
         >
           <Check className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-          Dismiss Alarm
+          {t("alarms.dismissAlarm")}
         </button>
       </div>
     </div>

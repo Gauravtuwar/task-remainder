@@ -9,6 +9,7 @@ import { AppShell } from "@/components/AppShell";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { TaskCard } from "@/components/TaskCard";
 import { getTodayDateString } from "@/lib/dates";
+import { translateCategoryName, translatePriorityLabel } from "@/lib/i18n";
 import { TASK_TEMPLATES, type TaskTemplate } from "@/lib/templates";
 
 const DigitalActivityPanel = dynamic(
@@ -25,18 +26,18 @@ const TaskFormModal = dynamic(
 );
 
 const FILTERS = [
-  { id: "all", label: "All Tasks" },
-  { id: "today", label: "Today" },
-  { id: "tomorrow", label: "Tomorrow" },
-  { id: "week", label: "This Week" },
-  { id: "pending", label: "Pending" },
-  { id: "completed", label: "Completed" },
-  { id: "overdue", label: "Overdue" },
+  { id: "all", key: "tasks.filterAll" },
+  { id: "today", key: "tasks.filterToday" },
+  { id: "tomorrow", key: "common.tomorrow" },
+  { id: "week", key: "dashboard.next7Days" },
+  { id: "pending", key: "tasks.filterPending" },
+  { id: "completed", key: "tasks.filterCompleted" },
+  { id: "overdue", key: "tasks.filterOverdue" },
 ] as const;
 
 export default function AllTasksPage() {
   const router = useRouter();
-  const { user, showToast, refreshNotifications } = useSeasona();
+  const { user, showToast, refreshNotifications, language, t } = useSeasona();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("all");
@@ -125,9 +126,9 @@ export default function AllTasksPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-extrabold sm:text-3xl">All Tasks</h1>
+            <h1 className="text-2xl font-extrabold sm:text-3xl">{t("tasks.allTasksTitle")}</h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Search, filter, organize, and customize your tasks and recurring schedules.
+              {t("tasks.allTasksSubtitle")}
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -138,7 +139,7 @@ export default function AllTasksPage() {
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
               <Laptop className="h-4 w-4" aria-hidden="true" />
-              Digital Activity
+              {t("tasks.digitalActivity")}
             </button>
             <button
               type="button"
@@ -147,7 +148,7 @@ export default function AllTasksPage() {
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
               <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
-              Templates
+              {t("tasks.templates")}
             </button>
             <button
               type="button"
@@ -156,7 +157,7 @@ export default function AllTasksPage() {
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
               <Target className="h-4 w-4" aria-hidden="true" />
-              Focus Mode
+              {t("dashboard.focusMode")}
             </button>
             <button
               type="button"
@@ -168,7 +169,7 @@ export default function AllTasksPage() {
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Task
+              {t("dashboard.addTaskBtn")}
             </button>
           </div>
         </div>
@@ -176,13 +177,13 @@ export default function AllTasksPage() {
         {/* Templates Drawer */}
         {templatesOpen && (
           <section
-            aria-label="Task Templates"
+            aria-label={t("tasks.readyTemplates")}
             className="rounded-2xl border p-5"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
-            <h2 className="text-base font-bold">Ready-Made Task Templates</h2>
+            <h2 className="text-base font-bold">{t("tasks.readyTemplates")}</h2>
             <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
-              Click any template to add it directly to today&apos;s schedule.
+              {t("tasks.templateHint")}
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {TASK_TEMPLATES.map((tpl) => (
@@ -198,7 +199,7 @@ export default function AllTasksPage() {
                   </span>
                   <p className="mt-1 text-sm font-bold">{tpl.title}</p>
                   <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-                    {tpl.startTime} · {tpl.categoryName}
+                    {tpl.startTime} · {translateCategoryName(language, tpl.categoryName)}
                   </p>
                 </button>
               ))}
@@ -211,7 +212,7 @@ export default function AllTasksPage() {
           className="space-y-4 rounded-2xl border p-4"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Task filters">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("tasks.allTasksTitle")}>
             {FILTERS.map((f) => {
               const active = filter === f.id;
               return (
@@ -227,7 +228,7 @@ export default function AllTasksPage() {
                     color: active ? "var(--accent-contrast)" : "var(--text-secondary)",
                   }}
                 >
-                  {f.label}
+                  {t(f.key)}
                 </button>
               );
             })}
@@ -237,14 +238,14 @@ export default function AllTasksPage() {
             <div className="relative sm:col-span-2">
               <Search className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4" style={{ color: "var(--text-muted)" }} aria-hidden="true" />
               <label htmlFor="task-search" className="visually-hidden">
-                Search tasks
+                {t("tasks.searchPlaceholder")}
               </label>
               <input
                 id="task-search"
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by title, category, or date (YYYY-MM-DD)..."
+                placeholder={t("tasks.searchPlaceholder")}
                 className="min-h-[44px] w-full rounded-xl border pl-10 pr-3.5 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               />
@@ -252,7 +253,7 @@ export default function AllTasksPage() {
 
             <div>
               <label htmlFor="filter-cat" className="visually-hidden">
-                Category filter
+                {t("tasks.allCategories")}
               </label>
               <select
                 id="filter-cat"
@@ -261,10 +262,10 @@ export default function AllTasksPage() {
                 className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="all">All Categories</option>
+                <option value="all">{t("tasks.allCategories")}</option>
                 {["Personal", "Study", "Work", "Health", "Family", "Shopping", "Exercise", "Other"].map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {translateCategoryName(language, c)}
                   </option>
                 ))}
               </select>
@@ -272,7 +273,7 @@ export default function AllTasksPage() {
 
             <div>
               <label htmlFor="filter-pri" className="visually-hidden">
-                Priority filter
+                {t("tasks.allPriorities")}
               </label>
               <select
                 id="filter-pri"
@@ -281,11 +282,11 @@ export default function AllTasksPage() {
                 className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="all">All Priorities</option>
-                <option value="urgent">Urgent</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
+                <option value="all">{t("tasks.allPriorities")}</option>
+                <option value="urgent">{translatePriorityLabel(language, "urgent")}</option>
+                <option value="high">{translatePriorityLabel(language, "high")}</option>
+                <option value="medium">{translatePriorityLabel(language, "medium")}</option>
+                <option value="low">{translatePriorityLabel(language, "low")}</option>
               </select>
             </div>
           </search>
@@ -303,9 +304,9 @@ export default function AllTasksPage() {
             className="rounded-2xl border p-10 text-center"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
-            <p className="text-base font-bold">No matching tasks found</p>
+            <p className="text-base font-bold">{t("tasks.noMatchingTasks")}</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-              Try changing your filters or create a new task.
+              {t("tasks.noMatchingTasksDesc")}
             </p>
           </div>
         ) : (

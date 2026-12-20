@@ -18,6 +18,11 @@ import {
 } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { formatReadableDate, formatTimeDisplay, isTaskOverdue } from "@/lib/dates";
+import {
+  formatLocalizedNumber,
+  translateCategoryName,
+  translatePriorityLabel,
+} from "@/lib/i18n";
 import { describeRecurrence } from "@/lib/recurrence";
 import { useSeasona } from "./SeasonaProvider";
 
@@ -47,7 +52,7 @@ export function TaskCard({
   onEdit: (task: TaskRecord) => void;
   onMutated: () => void;
 }) {
-  const { user, showToast, refreshNotifications } = useSeasona();
+  const { user, showToast, refreshNotifications, language, locale, t } = useSeasona();
   const tz = user?.profile.timezone || "UTC";
   const overdue = isTaskOverdue(task.scheduledDate, task.startTime, task.status, tz);
   const completed = task.status === "completed";
@@ -85,7 +90,11 @@ export function TaskCard({
       }
       setVerifyPrompt(null);
       setVerifyNote("");
-      showToast(completed ? "Task restored to pending." : `Completed "${task.title}"!`);
+      showToast(
+        completed
+          ? t("tasks.restoredToast")
+          : t("tasks.completedToast", { title: task.title }),
+      );
       onMutated();
       refreshNotifications();
     } finally {
@@ -106,10 +115,10 @@ export function TaskCard({
       if (res.ok) {
         showToast(
           action === "tomorrow"
-            ? "Moved to tomorrow."
+            ? t("tasks.movedTomorrowToast")
             : action === "skip"
-              ? "Task skipped."
-              : "Reminder snoozed.",
+              ? t("tasks.skippedToast")
+              : t("tasks.snoozedToast"),
         );
         onMutated();
         refreshNotifications();
@@ -128,8 +137,8 @@ export function TaskCard({
       if (res.ok) {
         showToast(
           scope === "entire_series"
-            ? `Deleted recurring series "${task.title}".`
-            : `Deleted "${task.title}".`,
+            ? t("tasks.deletedSeriesToast", { title: task.title })
+            : t("tasks.deletedToast", { title: task.title }),
         );
         onMutated();
       }
@@ -185,7 +194,7 @@ export function TaskCard({
                 style={{ backgroundColor: "#e7f6ee", color: "#146c43" }}
               >
                 <Coffee className="h-3 w-3" aria-hidden="true" />
-                Break
+                {t("tasks.breakBadge")}
               </span>
             )}
 
@@ -194,13 +203,13 @@ export function TaskCard({
                 className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
                 style={{ backgroundColor: "#fdebec", color: "#b42318" }}
               >
-                Overdue
+                {t("tasks.overdueBadge")}
               </span>
             )}
 
             {skipped && (
               <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                Skipped
+                {t("common.skipped")}
               </span>
             )}
           </div>
@@ -216,32 +225,31 @@ export function TaskCard({
               className="rounded-full px-2.5 py-0.5 font-semibold"
               style={{ backgroundColor: "var(--bg-surface-soft)", color: "var(--text-secondary)" }}
             >
-              {formatReadableDate(task.scheduledDate, tz)}
-              {task.startTime ? ` · ${formatTimeDisplay(task.startTime)}` : ""}
-              {task.endTime ? `–${formatTimeDisplay(task.endTime)}` : ""}
+              {formatReadableDate(task.scheduledDate, tz, locale)}
+              {task.startTime ? ` · ${formatTimeDisplay(task.startTime, locale)}` : ""}
+              {task.endTime ? `–${formatTimeDisplay(task.endTime, locale)}` : ""}
             </span>
 
             <span
               className="rounded-full px-2.5 py-0.5 font-semibold"
               style={{ backgroundColor: priorityMeta.bg, color: priorityMeta.text }}
             >
-              {priorityMeta.label}
+              {translatePriorityLabel(language, task.priority)}
             </span>
 
             <span
               className="rounded-full border px-2.5 py-0.5 font-medium"
               style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
             >
-              {task.categoryName}
+              {translateCategoryName(language, task.categoryName)}
             </span>
 
             <span
               className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold"
               style={{ backgroundColor: "var(--bg-surface-soft)", color: "var(--accent)" }}
-              title={`${task.difficulty || "easy"} task (${gemValue} Gem${gemValue === 1 ? "" : "s"})`}
             >
               <Gem className="h-3 w-3" aria-hidden="true" />
-              {gemValue}G
+              {formatLocalizedNumber(language, gemValue)}G
             </span>
 
             {task.verificationStatus === "verified" && (
@@ -250,7 +258,7 @@ export function TaskCard({
                 style={{ backgroundColor: "var(--badge-success-bg)", color: "var(--badge-success-text)" }}
               >
                 <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                Verified
+                {t("common.verified")}
               </span>
             )}
 
@@ -258,8 +266,10 @@ export function TaskCard({
               <span className="inline-flex items-center gap-1" style={{ color: "var(--text-muted)" }}>
                 <Bell className="h-3 w-3" aria-hidden="true" />
                 {task.reminderOffsetMinutes === 0
-                  ? "At time"
-                  : `${task.reminderOffsetMinutes}m before`}
+                  ? t("settings.remAtTime")
+                  : t("settings.remMinsBefore", {
+                      mins: formatLocalizedNumber(language, task.reminderOffsetMinutes),
+                    })}
               </span>
             )}
 
@@ -308,7 +318,7 @@ export function TaskCard({
                 disabled={busy}
                 className="rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:opacity-80"
                 style={{ borderColor: "var(--border-subtle)" }}
-                title="Snooze 15 minutes"
+                title={t("tasks.snooze15")}
               >
                 +15m
               </button>
@@ -319,12 +329,12 @@ export function TaskCard({
                 className="rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:opacity-80"
                 style={{ borderColor: "var(--border-subtle)" }}
               >
-                Tomorrow
+                {t("common.tomorrow")}
               </button>
               <button
                 type="button"
                 onClick={() => setRescheduleOpen(true)}
-                aria-label={`Reschedule ${task.title}`}
+                aria-label={`${t("tasks.reschedule")} ${task.title}`}
                 className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border px-2 text-xs font-medium hover:opacity-80"
                 style={{ borderColor: "var(--border-subtle)" }}
               >
@@ -338,12 +348,12 @@ export function TaskCard({
               type="button"
               onClick={() => toggleComplete(false)}
               disabled={busy}
-              aria-label={`Undo completion of ${task.title}`}
+              aria-label={t("tasks.undoCompleteAria", { title: task.title })}
               className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Undo
+              {t("common.back")}
             </button>
           )}
 
@@ -405,7 +415,7 @@ export function TaskCard({
             className="min-h-[36px] rounded-lg px-3 font-semibold"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            Confirm &amp; Complete
+            {t("tasks.confirmCompletion")}
           </button>
           <button
             type="button"
@@ -413,7 +423,7 @@ export function TaskCard({
             className="min-h-[36px] rounded-lg border px-2.5 font-semibold"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       )}

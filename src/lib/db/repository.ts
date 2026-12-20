@@ -91,6 +91,12 @@ function mapProfile(row: Record<string, unknown>): ProfileRecord {
   };
 }
 
+function normalizeLanguage(raw: unknown): "en" | "hi" | "mr" {
+  const val = String(raw || "en").toLowerCase();
+  if (val === "hi" || val === "mr") return val;
+  return "en";
+}
+
 function mapPreferences(row: Record<string, unknown>): UserPreferencesRecord {
   return {
     id: String(row.id),
@@ -117,6 +123,7 @@ function mapPreferences(row: Record<string, unknown>): UserPreferencesRecord {
     weatherLon: row.weather_lon !== null && row.weather_lon !== undefined ? Number(row.weather_lon) : null,
     weeklyReportEnabled: row.weekly_report_enabled !== undefined ? Boolean(row.weekly_report_enabled) : true,
     weeklyReportDay: row.weekly_report_day !== undefined ? Number(row.weekly_report_day) : 0,
+    language: normalizeLanguage(row.language),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -746,6 +753,7 @@ async function queryJoinedAuthenticatedUser(
        up.weather_lon AS up_weather_lon,
        up.weekly_report_enabled AS up_weekly_report_enabled,
        up.weekly_report_day AS up_weekly_report_day,
+       up.language AS up_language,
        up.created_at AS up_created_at,
        up.updated_at AS up_updated_at
      FROM users u
@@ -798,6 +806,7 @@ async function queryJoinedAuthenticatedUser(
       weather_lon: row.up_weather_lon,
       weekly_report_enabled: row.up_weekly_report_enabled,
       weekly_report_day: row.up_weekly_report_day,
+      language: row.up_language,
       created_at: row.up_created_at,
       updated_at: row.up_updated_at,
     }),
@@ -985,7 +994,7 @@ export async function updatePreferences(
       default_reminder_minutes = ?, desktop_notifications = ?, morning_summary_enabled = ?,
       morning_summary_time = ?, evening_summary_enabled = ?, evening_summary_time = ?,
       week_starts_on = ?, show_weather = ?, weather_lat = ?, weather_lon = ?,
-      weekly_report_enabled = ?, weekly_report_day = ?, updated_at = ?
+      weekly_report_enabled = ?, weekly_report_day = ?, language = ?, updated_at = ?
      WHERE user_id = ?`,
     next.themeMode,
     next.manualSeason,
@@ -1009,6 +1018,7 @@ export async function updatePreferences(
     next.weatherLon,
     dbBool(next.weeklyReportEnabled !== false),
     next.weeklyReportDay ?? 0,
+    normalizeLanguage(next.language),
     nowIso(),
     userId,
   );

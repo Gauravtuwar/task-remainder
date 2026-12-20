@@ -13,7 +13,7 @@ import { sanitizePostLoginRedirect } from "@/lib/seo";
 function LoginFormInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const { activeSeason, refreshUser, capabilities } = useSeasona();
+  const { activeSeason, refreshUser, capabilities, t } = useSeasona();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -105,9 +105,9 @@ function LoginFormInner() {
             boxShadow: "var(--shadow-elevated)",
           }}
         >
-          <h1 className="text-2xl font-bold">Welcome back</h1>
+          <h1 className="text-2xl font-bold">{t("auth.welcomeBack")}</h1>
           <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-            Sign in to continue your daily rhythm.
+            {t("auth.signInSubtitle")}
           </p>
 
           {error && (
@@ -143,7 +143,7 @@ function LoginFormInner() {
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
               <label htmlFor="login-email" className="mb-1 block text-sm font-semibold">
-                Email address
+                {t("auth.emailLabel")}
               </label>
               <input
                 id="login-email"
@@ -163,14 +163,14 @@ function LoginFormInner() {
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label htmlFor="login-password" className="text-sm font-semibold">
-                  Password
+                  {t("auth.passwordLabel")}
                 </label>
                 <Link
                   href="/forgot-password"
                   className="text-xs font-semibold hover:underline"
                   style={{ color: "var(--accent)" }}
                 >
-                  Forgot password?
+                  {t("auth.forgotPassword")}
                 </Link>
               </div>
               <div className="relative">
@@ -206,7 +206,7 @@ function LoginFormInner() {
                   className="h-4 w-4 rounded"
                   style={{ accentColor: "var(--accent)" }}
                 />
-                Remember me (up to 15 days)
+                {t("auth.rememberMe")}
               </label>
             </div>
 
@@ -217,14 +217,14 @@ function LoginFormInner() {
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {loading ? "Signing in..." : "Log in"}
+              {loading ? t("auth.loggingInBtn") : t("auth.loginBtn")}
             </button>
           </form>
 
           <div className="my-5 flex items-center gap-3">
             <div className="h-px flex-1" style={{ backgroundColor: "var(--border-subtle)" }} />
             <span className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-              OR
+              {t("auth.orDivider")}
             </span>
             <div className="h-px flex-1" style={{ backgroundColor: "var(--border-subtle)" }} />
           </div>
@@ -240,7 +240,7 @@ function LoginFormInner() {
               <path fill="#FBBC05" d="M5.535 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62h-4.01a11.99 11.99 0 0 0 0 10.76l4.01-3.14z" />
               <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0 7.565 0 3.515 2.7 1.525 6.62l4.01 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
             </svg>
-            Continue with Google
+            {t("auth.continueGoogle")}
           </a>
           {!capabilities.googleOAuthConfigured && (
             <p className="mt-2 text-center text-xs" style={{ color: "var(--text-muted)" }}>
@@ -249,9 +249,9 @@ function LoginFormInner() {
           )}
 
           <p className="mt-6 text-center text-sm" style={{ color: "var(--text-secondary)" }}>
-            New to TASKER?{" "}
+            {t("auth.noAccount")}{" "}
             <Link href="/signup" className="font-bold underline" style={{ color: "var(--accent)" }}>
-              Create an account
+              {t("auth.createAccountLink")}
             </Link>
           </p>
         </div>

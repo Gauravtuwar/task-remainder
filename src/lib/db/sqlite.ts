@@ -214,6 +214,7 @@ function initSchema(db: DatabaseSync): void {
       show_weather INTEGER NOT NULL DEFAULT 0,
       weather_lat REAL,
       weather_lon REAL,
+      language TEXT NOT NULL DEFAULT 'en',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -523,5 +524,6 @@ function initSchema(db: DatabaseSync): void {
 
   ensureColumn(db, "user_preferences", "weekly_report_enabled", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "user_preferences", "weekly_report_day", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "user_preferences", "language", "TEXT NOT NULL DEFAULT 'en'");
   ensureColumn(db, "sessions", "last_activity_at", "TEXT");
 }

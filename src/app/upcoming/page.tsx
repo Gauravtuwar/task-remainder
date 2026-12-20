@@ -17,7 +17,7 @@ const TaskFormModal = dynamic(
 
 export default function UpcomingTasksPage() {
   const router = useRouter();
-  const { user, refreshNotifications } = useSeasona();
+  const { user, refreshNotifications, t } = useSeasona();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -62,10 +62,10 @@ export default function UpcomingTasksPage() {
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <CalendarClock className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Upcoming Tasks
+              {t("tasks.upcomingTitle")}
             </h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Plan ahead for tomorrow, this week, and beyond.
+              {t("tasks.upcomingSubtitle")}
             </p>
           </div>
           <button
@@ -78,7 +78,7 @@ export default function UpcomingTasksPage() {
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Schedule Future Task
+            {t("tasks.scheduleFuture")}
           </button>
         </div>
 
@@ -89,17 +89,17 @@ export default function UpcomingTasksPage() {
             className="rounded-2xl border p-10 text-center"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
-            <p className="text-base font-bold">No upcoming tasks yet</p>
+            <p className="text-base font-bold">{t("tasks.noUpcoming")}</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-              Schedule tasks for tomorrow or next week to stay calmly prepared.
+              {t("tasks.noUpcomingDesc")}
             </p>
           </div>
         ) : (
           <div className="space-y-6">
             {[
-              { title: "Tomorrow", list: tomorrowList },
-              { title: "Later This Week", list: thisWeekList },
-              { title: "Beyond This Week", list: laterList },
+              { title: t("common.tomorrow"), list: tomorrowList },
+              { title: t("tasks.laterThisWeek"), list: thisWeekList },
+              { title: t("tasks.beyondThisWeek"), list: laterList },
             ]
               .filter((g) => g.list.length > 0)
               .map((group) => (

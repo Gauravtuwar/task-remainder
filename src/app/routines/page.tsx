@@ -23,7 +23,7 @@ const STARTER_ROUTINES: Array<{
 
 export default function RoutinesPage() {
   const router = useRouter();
-  const { user, showToast } = useSeasona();
+  const { user, showToast, t } = useSeasona();
   const [routines, setRoutines] = useState<DailyRoutineRecord[]>([]);
   const [activeTab, setActiveTab] = useState<"routines" | "habits">("routines");
   const [period, setPeriod] = useState<"morning" | "afternoon" | "evening">("morning");
@@ -113,16 +113,16 @@ export default function RoutinesPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-extrabold sm:text-3xl">Daily Routine &amp; Habits</h1>
+            <h1 className="text-2xl font-extrabold sm:text-3xl">{t("tasks.routinesTitle")}</h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Build steady morning, afternoon, and evening routines alongside daily &amp; weekly habits.
+              {t("tasks.routinesSubtitle")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: "routines", label: "Daily Routine" },
-                { id: "habits", label: "Habit Tracker" },
+                { id: "routines", label: t("nav.routines") },
+                { id: "habits", label: t("habits.pageTitle") },
               ] as const
             ).map((tab) => (
               <button

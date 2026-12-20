@@ -111,9 +111,23 @@ export function addDaysToDateString(dateStr: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export function getTimeGreeting(timezone = "UTC", now = new Date()): string {
+export function getTimeGreeting(
+  timezone = "UTC",
+  now = new Date(),
+  language: "en" | "hi" | "mr" = "en",
+): string {
   const [hourStr] = getCurrentTimeString(timezone, now).split(":");
   const hour = Number(hourStr);
+  if (language === "hi") {
+    if (hour < 12) return "सुप्रभात";
+    if (hour < 17) return "शुभ दोपहर";
+    return "शुभ संध्या";
+  }
+  if (language === "mr") {
+    if (hour < 12) return "सुप्रभात";
+    if (hour < 17) return "शुभ दुपार";
+    return "शुभ संध्याकाळ";
+  }
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
@@ -159,9 +173,13 @@ export function zonedWallClockToUtc(
   return new Date(utcGuess - offset2);
 }
 
-export function formatReadableDate(dateStr: string, timezone = "UTC"): string {
+export function formatReadableDate(
+  dateStr: string,
+  timezone = "UTC",
+  locale = "en-US",
+): string {
   const dt = zonedWallClockToUtc(dateStr, "12:00", timezone);
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: isValidTimeZone(timezone) ? timezone : "UTC",
     weekday: "short",
     month: "short",
@@ -169,8 +187,12 @@ export function formatReadableDate(dateStr: string, timezone = "UTC"): string {
   }).format(dt);
 }
 
-export function formatFullHeaderDate(timezone = "UTC", now = new Date()): string {
-  return new Intl.DateTimeFormat("en-US", {
+export function formatFullHeaderDate(
+  timezone = "UTC",
+  now = new Date(),
+  locale = "en-US",
+): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: isValidTimeZone(timezone) ? timezone : "UTC",
     weekday: "long",
     month: "long",
@@ -179,15 +201,30 @@ export function formatFullHeaderDate(timezone = "UTC", now = new Date()): string
   }).format(now);
 }
 
-export function formatTimeDisplay(timeStr: string | null | undefined): string {
-  if (!timeStr) return "Anytime";
+export function formatTimeDisplay(
+  timeStr: string | null | undefined,
+  locale = "en-US",
+): string {
+  if (!timeStr) {
+    if (locale.startsWith("hi")) return "कभी भी";
+    if (locale.startsWith("mr")) return "केव्हाही";
+    return "Anytime";
+  }
   const [hStr, mStr] = timeStr.split(":");
   const h = Number(hStr);
   const m = Number(mStr);
   if (Number.isNaN(h) || Number.isNaN(m)) return timeStr;
-  const suffix = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+  if (locale === "en-US" || locale.startsWith("en")) {
+    const suffix = h >= 12 ? "PM" : "AM";
+    const hour12 = h % 12 === 0 ? 12 : h % 12;
+    return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+  }
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(Date.UTC(2026, 0, 1, h, m, 0)));
 }
 
 export function isTaskOverdue(

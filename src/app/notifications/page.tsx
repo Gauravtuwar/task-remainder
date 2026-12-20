@@ -8,6 +8,7 @@ import type { TaskRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
 import { RescheduleModal } from "@/components/RescheduleModal";
 import { useSeasona } from "@/components/SeasonaProvider";
+import { formatLocalizedDate, formatLocalizedNumber } from "@/lib/i18n";
 
 interface UpcomingReminderItem {
   id: string;
@@ -30,6 +31,9 @@ export default function NotificationsPage() {
     markNotificationReadLocal,
     markAllReadLocal,
     showToast,
+    language,
+    locale,
+    t,
   } = useSeasona();
 
   const [upcoming, setUpcoming] = useState<UpcomingReminderItem[]>([]);
@@ -106,10 +110,10 @@ export default function NotificationsPage() {
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <Bell className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Notifications &amp; Reminders
+              {t("notifications.pageTitle")}
             </h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Manage upcoming alerts, missed tasks, and notification history.
+              {t("notifications.pageSubtitle")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -119,7 +123,7 @@ export default function NotificationsPage() {
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
             >
               <AlarmClock className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Alarms &amp; Wake-Up
+              {t("notifications.openAlarms")}
             </Link>
             {unreadCount > 0 && (
               <button
@@ -129,7 +133,7 @@ export default function NotificationsPage() {
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
                 <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                Mark All as Read ({unreadCount})
+                {t("notifications.markAllRead")} ({unreadCount})
               </button>
             )}
           </div>
@@ -142,9 +146,9 @@ export default function NotificationsPage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-bold">Desktop &amp; Installed PWA Alerts</h2>
+              <h2 className="text-base font-bold">{t("notifications.upcomingReminders")}</h2>
               <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                Browser status: <strong className="capitalize">{permState}</strong>. Desktop alerts work on Windows, macOS, and installed PWAs when browser permission and OS notification settings allow them.
+                {permState === "granted" ? t("notifications.desktopEnabled") : permState}
               </p>
             </div>
             {permState === "default" && (
@@ -154,7 +158,7 @@ export default function NotificationsPage() {
                 className="min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                Enable Browser Notifications
+                {t("notifications.enableDesktop")}
               </button>
             )}
           </div>
@@ -163,15 +167,15 @@ export default function NotificationsPage() {
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Notification History */}
           <section className="space-y-3 lg:col-span-7">
-            <h2 className="text-lg font-bold">Notification History</h2>
+            <h2 className="text-lg font-bold">{t("notifications.recentHistory")}</h2>
             {notifications.length === 0 ? (
               <div
                 className="rounded-2xl border p-8 text-center"
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
               >
-                <p className="text-sm font-semibold">No notifications yet</p>
+                <p className="text-sm font-semibold">{t("common.allCaughtUp")}</p>
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                  Scheduled task reminders will appear here when due.
+                  {t("notifications.noNotificationsDesc")}
                 </p>
               </div>
             ) : (
@@ -192,7 +196,7 @@ export default function NotificationsPage() {
                           {n.body}
                         </p>
                         <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          {new Date(n.createdAt).toLocaleString()}
+                          {new Date(n.createdAt).toLocaleString(locale)}
                         </p>
                       </div>
                       {!n.isRead && (
@@ -294,10 +298,10 @@ export default function NotificationsPage() {
               className="rounded-2xl border p-5"
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
-              <h2 className="text-base font-bold">Upcoming Scheduled Reminders</h2>
+              <h2 className="text-base font-bold">{t("notifications.upcomingReminders")}</h2>
               {upcoming.length === 0 ? (
                 <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-                  No upcoming reminders queued right now.
+                  {t("notifications.noNotificationsDesc")}
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2.5">
@@ -309,7 +313,7 @@ export default function NotificationsPage() {
                     >
                       <p className="font-bold">{r.taskTitle}</p>
                       <p className="mt-0.5" style={{ color: "var(--text-secondary)" }}>
-                        Triggers: {new Date(r.triggerAt).toLocaleString()} ({r.status})
+                        {formatLocalizedDate(language, r.triggerAt, { dateStyle: "short", timeStyle: "short" })} ({r.status})
                       </p>
                     </li>
                   ))}
@@ -321,10 +325,12 @@ export default function NotificationsPage() {
               className="rounded-2xl border p-5"
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
-              <h2 className="text-base font-bold">Missed / Overdue Tasks ({missed.length})</h2>
+              <h2 className="text-base font-bold">
+                {t("notifications.missedTasks")} ({formatLocalizedNumber(language, missed.length)})
+              </h2>
               {missed.length === 0 ? (
                 <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-                  No missed tasks—great job!
+                  {t("common.allCaughtUp")}
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2.5">

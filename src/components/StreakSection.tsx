@@ -4,19 +4,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Flame, Gem, RotateCcw, ShieldCheck, Snowflake, X } from "lucide-react";
 import type {
   GemTransactionRecord,
-  StreakFineRecord,
   UserGemsRecord,
   UserStreakRecord,
 } from "@/types/seasona";
 import { resolveDeviceTimeZone } from "@/lib/dates";
+import { formatLocalizedNumber } from "@/lib/i18n";
 import { playStreakCelebrationSound } from "@/lib/sound";
 import { useSeasona } from "./SeasonaProvider";
 
 export function StreakSection({ refreshKey }: { refreshKey: number }) {
-  const { user, showToast } = useSeasona();
+  const { user, showToast, language, t } = useSeasona();
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const [streak, setStreak] = useState<UserStreakRecord | null>(null);
-  const [fines, setFines] = useState<StreakFineRecord[]>([]);
   const [gems, setGems] = useState<UserGemsRecord | null>(null);
   const [gemTransactions, setGemTransactions] = useState<GemTransactionRecord[]>([]);
   const [streakFreezeCost, setStreakFreezeCost] = useState(10);
@@ -62,7 +61,6 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
       if (!res.ok) return;
       const data = (await res.json()) as {
         streak: UserStreakRecord;
-        fines: StreakFineRecord[];
         gems?: UserGemsRecord;
         gemTransactions?: GemTransactionRecord[];
         streakFreezeCost?: number;
@@ -80,8 +78,10 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
       if (gainedTodayGoal || gainedStreakCount) {
         triggerStreakCelebration(
           data.streak.currentStreak > 0
-            ? `${data.streak.currentStreak} Day Streak!`
-            : "+1 Day Streak!",
+            ? t("streak.streakCelebrationDay", {
+                count: formatLocalizedNumber(language, data.streak.currentStreak),
+              })
+            : t("streak.streakCelebrationOne"),
         );
       }
 
@@ -89,7 +89,6 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
       prevStreakRef.current = data.streak.currentStreak;
 
       setStreak(data.streak);
-      setFines(data.fines || []);
       if (data.gems) setGems(data.gems);
       if (data.gemTransactions) setGemTransactions(data.gemTransactions);
       if (data.streakFreezeCost) setStreakFreezeCost(data.streakFreezeCost);
@@ -98,7 +97,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
     } catch {
       // ignore offline
     }
-  }, [tz, triggerStreakCelebration]);
+  }, [tz, triggerStreakCelebration, language, t]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -123,7 +122,6 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
         message?: string;
         error?: string;
         streak?: UserStreakRecord;
-        fines?: StreakFineRecord[];
       };
       if (!res.ok) {
         showToast(data.error || "Unable to unfreeze streak.");
@@ -134,7 +132,6 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
         prevStreakRef.current = data.streak.currentStreak;
         setStreak(data.streak);
       }
-      if (data.fines) setFines(data.fines);
       dialogRef.current?.close();
       triggerStreakCelebration("Streak Unfrozen!");
       showToast(data.message || "Streak unfrozen!");
@@ -154,11 +151,9 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
       const data = (await res.json()) as {
         message?: string;
         streak?: UserStreakRecord;
-        fines?: StreakFineRecord[];
       };
       if (res.ok && data.streak) {
         setStreak(data.streak);
-        if (data.fines) setFines(data.fines);
         dialogRef.current?.close();
         showToast(data.message || "Streak reset to 0.");
       }
@@ -248,8 +243,12 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-extrabold">
                 {isFrozen
-                  ? `Frozen Fire Streak: ${streak.currentStreak} Day${streak.currentStreak === 1 ? "" : "s"}`
-                  : `Daily Fire Streak: ${streak.currentStreak} Day${streak.currentStreak === 1 ? "" : "s"}`}
+                  ? t("streak.frozenTitle", {
+                      count: formatLocalizedNumber(language, streak.currentStreak),
+                    })
+                  : t("streak.fireStreakLabel", {
+                      count: formatLocalizedNumber(language, streak.currentStreak),
+                    })}
               </h2>
               <span
                 className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
@@ -267,19 +266,25 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
                 }}
               >
                 {isFrozen
-                  ? `Frozen since ${streak.frozenDate}`
+                  ? t("streak.frozenBadge", { date: streak.frozenDate || "" })
                   : doneToday
-                    ? `${streak.completedTodayCount}/1 task done today`
-                    : "0/1 task done today"}
+                    ? t("streak.doneTasksFraction", {
+                        count: formatLocalizedNumber(language, streak.completedTodayCount),
+                      })
+                    : t("streak.zeroTasksFraction")}
               </span>
             </div>
 
             <p className="mt-1 text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
               {isFrozen
-                ? `No task was completed on ${streak.frozenDate}. Pay a ₹${streak.fineAmountInr} fine to unfreeze and continue your ${streak.currentStreak}-day streak.`
+                ? t("streak.frozenDesc", {
+                    date: streak.frozenDate || "",
+                    fine: streak.fineAmountInr,
+                    count: formatLocalizedNumber(language, streak.currentStreak),
+                  })
                 : doneToday
-                  ? "Today's 1-task streak goal is complete! Come back tomorrow to grow your fire streak."
-                  : "Complete at least 1 task every day to keep your fire streak burning (missing a day freezes it; unfreezing costs ₹5)."}
+                  ? t("streak.doneTodayGoal")
+                  : t("streak.completeOnePrompt")}
             </p>
           </div>
         </div>
@@ -296,17 +301,21 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-primary)",
                 }}
-                title="View Gems balance and history"
+                title={t("streak.gemsModalTitle")}
               >
                 <Gem className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                <span>{gems.balance} Gems</span>
+                <span>
+                  {t("streak.gemsLabel", {
+                    count: formatLocalizedNumber(language, gems.balance),
+                  })}
+                </span>
                 {streak.streakFreezesOwned > 0 && (
                   <span
                     className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px]"
                     style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
                   >
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                    {streak.streakFreezesOwned}
+                    {formatLocalizedNumber(language, streak.streakFreezesOwned)}
                   </span>
                 )}
               </button>
@@ -316,20 +325,22 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
                 onClick={handleBuyFreeze}
                 className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
                 style={{ borderColor: "var(--border-subtle)" }}
-                title={`Buy 1 Streak Freeze for ${streakFreezeCost} Gems to protect your streak if you miss a day`}
+                title={t("streak.protectionFreezesHint", { cost: streakFreezeCost })}
               >
                 <Snowflake className="h-3.5 w-3.5" aria-hidden="true" />
-                Buy Freeze ({streakFreezeCost}G)
+                {t("streak.buyFreezeBtn", { cost: streakFreezeCost })}
               </button>
             </div>
           )}
 
           <div className="text-right text-xs">
             <p className="font-semibold" style={{ color: "var(--text-primary)" }}>
-              Best: {streak.longestStreak} day{streak.longestStreak === 1 ? "" : "s"}
+              {t("streak.bestDays", {
+                count: formatLocalizedNumber(language, streak.longestStreak),
+              })}
             </p>
             <p style={{ color: "var(--text-muted)" }}>
-              Fines recorded: ₹{streak.totalFinesPaidInr}
+              {t("streak.finesRecorded", { amount: streak.totalFinesPaidInr })}
             </p>
           </div>
 
@@ -341,7 +352,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
                 className="min-h-[42px] rounded-xl px-4 py-2 text-xs font-bold shadow-sm"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                Unfreeze (₹{streak.fineAmountInr} Fine)
+                {t("streak.unfreezeAction", { fine: streak.fineAmountInr })}
               </button>
               <button
                 type="button"
@@ -351,7 +362,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
                 style={{ borderColor: "var(--border-subtle)" }}
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Reset
+                {t("streak.resetStreak")}
               </button>
             </div>
           )}
@@ -379,17 +390,19 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
             </div>
             <div>
               <h1 id="unfreeze-dialog-title" className="text-lg font-bold">
-                Unfreeze Streak — ₹{streak.fineAmountInr} Fine
+                {t("streak.unfreezeDialogTitle", { fine: streak.fineAmountInr })}
               </h1>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                Restore your {streak.currentStreak}-day fire streak
+                {t("streak.unfreezeDialogSub", {
+                  count: formatLocalizedNumber(language, streak.currentStreak),
+                })}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            aria-label="Close unfreeze dialog"
+            aria-label={t("common.close")}
             className="rounded-lg p-1.5"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -397,18 +410,12 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
         </div>
 
         <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-          {razorpayConfigured
-            ? `Paying the ₹${streak.fineAmountInr} fine will bridge the missed day (${streak.frozenDate}) and unfreeze your streak.`
-            : localUnfreezeAllowed
-              ? `Development mode: confirm to record a ₹${streak.fineAmountInr} fine or spend ${streakFreezeCost} Gems to unfreeze your ${streak.currentStreak}-day streak.`
-              : `Unfreeze your ${streak.currentStreak}-day streak (missed ${streak.frozenDate}) by spending ${streakFreezeCost} Gems (current balance: ${gems?.balance ?? 0}G).`}
+          {t("streak.frozenDesc", {
+            date: streak.frozenDate || "",
+            fine: streak.fineAmountInr,
+            count: formatLocalizedNumber(language, streak.currentStreak),
+          })}
         </p>
-
-        {fines.length > 0 && (
-          <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-            Previous unfreezes: {fines.length} (Total: ₹{streak.totalFinesPaidInr})
-          </p>
-        )}
 
         <div className="mt-6 flex flex-wrap justify-end gap-2.5">
           <button
@@ -418,7 +425,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
             className="min-h-[42px] rounded-xl border px-4 text-sm font-semibold"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           {!razorpayConfigured && (
             <button
@@ -428,7 +435,9 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
               className="min-h-[42px] rounded-xl px-4 text-sm font-semibold disabled:opacity-50"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
-              {busy ? "Unfreezing..." : `Unfreeze with ${streakFreezeCost} Gems`}
+              {busy
+                ? t("streak.unfreezing")
+                : t("streak.payWithGems", { cost: streakFreezeCost })}
             </button>
           )}
           {!razorpayConfigured && localUnfreezeAllowed && (
@@ -439,7 +448,9 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
               className="min-h-[42px] rounded-xl border px-4 text-sm font-semibold"
               style={{ borderColor: "var(--border-subtle)" }}
             >
-              {busy ? "Unfreezing..." : `Dev Fine ₹${streak.fineAmountInr}`}
+              {busy
+                ? t("streak.unfreezing")
+                : t("streak.payLocalDev", { fine: streak.fineAmountInr })}
             </button>
           )}
         </div>
@@ -465,17 +476,17 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
             </div>
             <div>
               <h1 id="gems-dialog-title" className="text-lg font-bold">
-                TASKER Gems Wallet
+                {t("streak.gemsModalTitle")}
               </h1>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                Easy = 1 Gem · Medium = 2 Gems · Hard = 3 Gems
+                {t("streak.gemsWalletRates")}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => gemsDialogRef.current?.close()}
-            aria-label="Close Gems wallet"
+            aria-label={t("common.close")}
             className="rounded-lg p-1.5"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -485,25 +496,29 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
         {gems && (
           <div className="mt-4 grid grid-cols-3 gap-2.5 text-center text-xs">
             <div className="rounded-xl border p-2.5" style={{ borderColor: "var(--border-subtle)" }}>
-              <p style={{ color: "var(--text-muted)" }}>Balance</p>
-              <p className="mt-0.5 text-lg font-extrabold">{gems.balance}</p>
+              <p style={{ color: "var(--text-muted)" }}>{t("streak.gemsBalanceLabel")}</p>
+              <p className="mt-0.5 text-lg font-extrabold">{formatLocalizedNumber(language, gems.balance)}</p>
             </div>
             <div className="rounded-xl border p-2.5" style={{ borderColor: "var(--border-subtle)" }}>
-              <p style={{ color: "var(--text-muted)" }}>Earned</p>
-              <p className="mt-0.5 text-lg font-extrabold text-green-700">+{gems.totalEarned}</p>
+              <p style={{ color: "var(--text-muted)" }}>{t("streak.gemsEarnedLabel")}</p>
+              <p className="mt-0.5 text-lg font-extrabold text-green-700">+{formatLocalizedNumber(language, gems.totalEarned)}</p>
             </div>
             <div className="rounded-xl border p-2.5" style={{ borderColor: "var(--border-subtle)" }}>
-              <p style={{ color: "var(--text-muted)" }}>Spent</p>
-              <p className="mt-0.5 text-lg font-extrabold">-{gems.totalSpent}</p>
+              <p style={{ color: "var(--text-muted)" }}>{t("streak.gemsSpentLabel")}</p>
+              <p className="mt-0.5 text-lg font-extrabold">-{formatLocalizedNumber(language, gems.totalSpent)}</p>
             </div>
           </div>
         )}
 
         <div className="mt-4 flex items-center justify-between rounded-xl border p-3 text-xs" style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}>
           <div>
-            <p className="font-bold">Streak Protection Freezes: {streak.streakFreezesOwned}</p>
+            <p className="font-bold">
+              {t("streak.protectionFreezesTitle", {
+                count: formatLocalizedNumber(language, streak.streakFreezesOwned),
+              })}
+            </p>
             <p style={{ color: "var(--text-muted)" }}>
-              Auto-protects your streak if you miss a day (10 Gems each).
+              {t("streak.protectionFreezesHint", { cost: streakFreezeCost })}
             </p>
           </div>
           <button
@@ -513,16 +528,16 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
             className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            Buy ({streakFreezeCost}G)
+            {t("streak.buyShortBtn", { cost: streakFreezeCost })}
           </button>
         </div>
 
         <h2 className="mt-4 text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-          Recent Gems History
+          {t("streak.recentTransactions")}
         </h2>
         {gemTransactions.length === 0 ? (
           <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-            Complete verified tasks or digital activities to start earning Gems.
+            {t("streak.noTransactions")}
           </p>
         ) : (
           <ul className="mt-2 max-h-52 space-y-2 overflow-y-auto text-xs">

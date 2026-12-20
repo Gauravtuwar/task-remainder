@@ -184,6 +184,7 @@ export const preferencesUpdateSchema = z.object({
   weatherLon: z.number().min(-180).max(180).nullable().optional(),
   weeklyReportEnabled: z.boolean().optional(),
   weeklyReportDay: z.number().int().min(0).max(6).optional(),
+  language: z.enum(["en", "hi", "mr"]).optional(),
 });
 
 export const profileUpdateSchema = z.object({

@@ -72,7 +72,7 @@ export function AiDailyPlannerPanel({
   taskSignature: string;
   onPlanApplied: () => Promise<void> | void;
 }) {
-  const { showToast } = useSeasona();
+  const { showToast, t } = useSeasona();
 
   const [plan, setPlan] = useState<DailyPlanRecord | null>(null);
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -323,7 +323,7 @@ export function AiDailyPlannerPanel({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-5 w-5 shrink-0" style={{ color: "var(--accent)" }} aria-hidden="true" />
-            <h2 className="text-lg font-extrabold sm:text-xl">AI Daily Planner</h2>
+            <h2 className="text-lg font-extrabold sm:text-xl">{t("planner.title")}</h2>
             {plan && (
               <span
                 className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
@@ -388,7 +388,7 @@ export function AiDailyPlannerPanel({
             ) : (
               <Sparkles className="h-4 w-4" aria-hidden="true" />
             )}
-            {generating ? "Planning..." : plan ? "Regenerate Plan" : "Generate Plan"}
+            {generating ? t("common.loading") : plan ? t("planner.regenerateBtn") : t("planner.generateBtn")}
           </button>
 
           {plan && plan.items.length > 0 && (
@@ -404,7 +404,7 @@ export function AiDailyPlannerPanel({
               }}
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              Accept Plan
+              {t("planner.applyBtn")}
             </button>
           )}
         </div>
@@ -458,7 +458,7 @@ export function AiDailyPlannerPanel({
               className="inline-flex min-h-[40px] items-center rounded-xl border px-4 text-xs font-semibold"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             >
-              Cancel
+              {t("common.cancel")}
             </button>
           </div>
         </div>

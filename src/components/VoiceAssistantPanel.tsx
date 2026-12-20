@@ -21,7 +21,7 @@ const SAMPLE_COMMANDS = [
 ];
 
 export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => void }) {
-  const { user, showToast, refreshNotifications } = useSeasona();
+  const { user, showToast, refreshNotifications, locale, t } = useSeasona();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
@@ -93,6 +93,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
         try {
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(replyText);
+          u.lang = locale;
           u.rate = 1.0;
           window.speechSynthesis.speak(u);
         } catch {
@@ -135,7 +136,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
     };
 
     const rec = new SpeechRec() as RecInstance;
-    rec.lang = "en-US";
+    rec.lang = locale;
     rec.interimResults = false;
     setListening(true);
     rec.onresult = (event) => {
@@ -153,8 +154,8 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        aria-label="Open AI Voice Assistant"
-        title="Hey TASKER Voice Assistant"
+        aria-label={t("voice.openAria")}
+        title={t("voice.title")}
         className="inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:opacity-90 sm:min-h-[44px] sm:min-w-[44px]"
         style={{
           backgroundColor: open ? "var(--accent-soft)" : "var(--bg-surface)",
@@ -179,9 +180,9 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
         >
           <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: "var(--border-subtle)" }}>
             <div>
-              <p className="text-sm font-bold">TASKER Voice Assistant</p>
+              <p className="text-sm font-bold">{t("voice.title")}</p>
               <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                Ask about tasks, streaks, Gems, or schedules
+                {t("dashboard.voiceHintDesc")}
               </p>
             </div>
             <div className="flex items-center gap-1">
@@ -284,14 +285,14 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask or add a task..."
+              placeholder={t("voice.placeholder")}
               className="min-h-[40px] min-w-0 flex-1 rounded-xl border px-3 text-xs"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              aria-label="Send command"
+              aria-label={t("voice.askBtn")}
               className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl disabled:opacity-50"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >

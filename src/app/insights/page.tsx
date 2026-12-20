@@ -5,6 +5,8 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { BarChart3 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { useSeasona } from "@/components/SeasonaProvider";
+import { formatLocalizedNumber, translateCategoryName } from "@/lib/i18n";
 
 const SocialLeaderboardSection = dynamic(
   () => import("@/components/SocialLeaderboardSection").then((m) => m.SocialLeaderboardSection),
@@ -28,6 +30,7 @@ interface InsightsData {
 
 export default function InsightsPage() {
   const router = useRouter();
+  const { language, t } = useSeasona();
   const [insights, setInsights] = useState<InsightsData | null>(null);
   const [activeTab, setActiveTab] = useState<"overview" | "leaderboard" | "reports">(() => {
     if (typeof window !== "undefined") {
@@ -64,19 +67,19 @@ export default function InsightsPage() {
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <BarChart3 className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Productivity Insights
+              {t("insights.pageTitle")}
             </h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Clear, gentle overview of your daily rhythm, friend leaderboards, and weekly reports.
+              {t("insights.pageSubtitle")}
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Insights sections">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("insights.pageTitle")}>
             {(
               [
-                { id: "overview", label: "Overview" },
-                { id: "leaderboard", label: "Friends Leaderboard" },
-                { id: "reports", label: "Weekly Reports" },
+                { id: "overview", key: "insights.tabOverview" },
+                { id: "leaderboard", key: "insights.tabLeaderboard" },
+                { id: "reports", key: "insights.tabReports" },
               ] as const
             ).map((tab) => (
               <button
@@ -94,7 +97,7 @@ export default function InsightsPage() {
                   borderColor: "var(--border-subtle)",
                 }}
               >
-                {tab.label}
+                {t(tab.key)}
               </button>
             ))}
           </div>
@@ -110,15 +113,24 @@ export default function InsightsPage() {
           <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { label: "Completed Today", value: `${insights.completedToday} / ${insights.todayTotal}` },
-                { label: "Weekly Completion Rate", value: `${insights.weeklyCompletionRate}%` },
                 {
-                  label: "Most Productive Day",
+                  label: t("insights.completedToday"),
+                  value: `${formatLocalizedNumber(language, insights.completedToday)} / ${formatLocalizedNumber(language, insights.todayTotal)}`,
+                },
+                {
+                  label: t("insights.weeklyRate"),
+                  value: `${formatLocalizedNumber(language, insights.weeklyCompletionRate)}%`,
+                },
+                {
+                  label: t("insights.mostProductiveDay"),
                   value: insights.mostProductiveDay
-                    ? `${insights.mostProductiveDay.label} (${insights.mostProductiveDay.completed})`
+                    ? `${insights.mostProductiveDay.label} (${formatLocalizedNumber(language, insights.mostProductiveDay.completed)})`
                     : "—",
                 },
-                { label: "Pending Tasks", value: String(insights.pendingTotal) },
+                {
+                  label: t("insights.pendingTasks"),
+                  value: formatLocalizedNumber(language, insights.pendingTotal),
+                },
               ].map((card) => (
                 <div
                   key={card.label}
@@ -140,7 +152,7 @@ export default function InsightsPage() {
               className="rounded-2xl border p-6"
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
             >
-              <h2 className="text-lg font-bold">7-Day Consistency Trend</h2>
+              <h2 className="text-lg font-bold">{t("insights.trendTitle")}</h2>
               <div className="mt-6 grid grid-cols-7 items-end gap-3 h-44">
                 {insights.last7Days.map((day) => {
                   const totalH = Math.round((day.total / maxDayCount) * 100);
@@ -159,7 +171,7 @@ export default function InsightsPage() {
                       </div>
                       <span className="text-xs font-bold">{day.label}</span>
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        {day.completed}/{day.total}
+                        {formatLocalizedNumber(language, day.completed)}/{formatLocalizedNumber(language, day.total)}
                       </span>
                     </div>
                   );
@@ -168,22 +180,22 @@ export default function InsightsPage() {
 
               <div className="mt-6 overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <caption className="visually-hidden">7-day task completion breakdown</caption>
+                  <caption className="visually-hidden">{t("insights.trendTitle")}</caption>
                   <thead>
                     <tr className="border-b" style={{ borderColor: "var(--border-subtle)" }}>
-                      <th scope="col" className="py-2 font-bold">Date</th>
-                      <th scope="col" className="py-2 font-bold">Total Tasks</th>
-                      <th scope="col" className="py-2 font-bold">Completed</th>
-                      <th scope="col" className="py-2 font-bold">Completion Rate</th>
+                      <th scope="col" className="py-2 font-bold">{t("insights.tableDate")}</th>
+                      <th scope="col" className="py-2 font-bold">{t("insights.tableTotal")}</th>
+                      <th scope="col" className="py-2 font-bold">{t("insights.tableCompleted")}</th>
+                      <th scope="col" className="py-2 font-bold">{t("insights.tableRate")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {insights.last7Days.map((d) => (
                       <tr key={d.date} className="border-b" style={{ borderColor: "var(--border-subtle)" }}>
                         <td className="py-2 font-medium">{d.date} ({d.label})</td>
-                        <td className="py-2">{d.total}</td>
-                        <td className="py-2">{d.completed}</td>
-                        <td className="py-2 font-semibold">{d.rate}%</td>
+                        <td className="py-2">{formatLocalizedNumber(language, d.total)}</td>
+                        <td className="py-2">{formatLocalizedNumber(language, d.completed)}</td>
+                        <td className="py-2 font-semibold">{formatLocalizedNumber(language, d.rate)}%</td>
                       </tr>
                     ))}
                   </tbody>
@@ -196,7 +208,7 @@ export default function InsightsPage() {
               className="rounded-2xl border p-6"
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
-              <h2 className="text-lg font-bold">By Category</h2>
+              <h2 className="text-lg font-bold">{t("insights.byCategory")}</h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {Object.entries(insights.byCategory).map(([cat, counts]) => (
                   <div
@@ -204,9 +216,12 @@ export default function InsightsPage() {
                     className="rounded-xl border p-3.5"
                     style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
                   >
-                    <p className="text-sm font-bold">{cat}</p>
+                    <p className="text-sm font-bold">{translateCategoryName(language, cat)}</p>
                     <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-                      {counts.completed} of {counts.total} completed
+                      {t("insights.categoryProgress", {
+                        completed: formatLocalizedNumber(language, counts.completed),
+                        total: formatLocalizedNumber(language, counts.total),
+                      })}
                     </p>
                   </div>
                 ))}

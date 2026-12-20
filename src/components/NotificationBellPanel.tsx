@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell, CalendarClock, Check, CheckCheck, Clock, SkipForward } from "lucide-react";
 import { useSeasona } from "./SeasonaProvider";
+import { formatLocalizedNumber } from "@/lib/i18n";
 import { RescheduleModal } from "./RescheduleModal";
 import type { TaskRecord } from "@/types/seasona";
 
@@ -16,6 +17,8 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
     markNotificationReadLocal,
     markAllReadLocal,
     showToast,
+    language,
+    t,
   } = useSeasona();
   const [open, setOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] = useState<{
@@ -118,9 +121,11 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
             style={{ borderColor: "var(--border-subtle)" }}
           >
             <div>
-              <h2 className="text-sm font-bold">Reminders & Updates</h2>
+              <h2 className="text-sm font-bold">{t("notifications.panelTitle")}</h2>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                {unreadCount} unread notification{unreadCount === 1 ? "" : "s"}
+                {t("notifications.unreadCount", {
+                  count: formatLocalizedNumber(language, unreadCount),
+                })}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -135,7 +140,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
                   }}
                 >
                   <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  Mark all read
+                  {t("notifications.markAllRead")}
                 </button>
               )}
             </div>
@@ -144,9 +149,9 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
           <div className="max-h-[420px] overflow-y-auto divide-y" style={{ borderColor: "var(--border-subtle)" }}>
             {notifications.length === 0 ? (
               <div className="px-5 py-8 text-center">
-                <p className="text-sm font-medium">You&apos;re all caught up</p>
+                <p className="text-sm font-medium">{t("common.allCaughtUp")}</p>
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                  Upcoming reminders and gentle task nudges will appear here.
+                  {t("notifications.noNotificationsDesc")}
                 </p>
               </div>
             ) : (

@@ -71,6 +71,7 @@ import {
   SESSION_INACTIVITY_MAX_MS,
   TaskVerificationError,
   unfreezeUserStreakWithFine,
+  updatePreferences,
   updateTaskById,
   updateUserPasswordHash,
   validateAuthToken,
@@ -95,7 +96,18 @@ import {
   updateActivitySession,
 } from "../src/lib/db/gamification-repo";
 import { checkRateLimit, checkRateLimitPersistent } from "../src/lib/rate-limit";
-import { taskCreateSchema, taskUpdateSchema } from "../src/lib/validation";
+import { preferencesUpdateSchema, taskCreateSchema, taskUpdateSchema } from "../src/lib/validation";
+import {
+  formatLocalizedDate,
+  formatLocalizedNumber,
+  getDictionary,
+  getLocaleTag,
+  LANGUAGE_OPTIONS,
+  normalizeAppLanguage,
+  translate,
+  translateCategoryName,
+  translatePriorityLabel,
+} from "../src/lib/i18n";
 import { processAssistantCommand } from "../src/lib/assistant";
 import { processDueReminders } from "../src/lib/reminders";
 import {
@@ -2049,5 +2061,74 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     const alarm2Due = reTriggered1.find((d) => d.alarm.id === alarm2.id);
     expect(alarm1DueAgain?.alarm.customRingtoneUrl).toBe("/api/attachments/ringtone-a.mp3");
     expect(alarm2Due?.alarm.customRingtoneUrl).toBe("/api/attachments/ringtone-b.wav");
+  });
+
+  it("supports English, Hindi, and Marathi app language selection, DB persistence, sync, and formatting", async () => {
+    // 1. Dictionary key parity & Devanagari Unicode support across en, hi, mr
+    expect(LANGUAGE_OPTIONS.map((o) => o.id)).toEqual(["en", "hi", "mr"]);
+    expect(getLocaleTag("en")).toBe("en-US");
+    expect(getLocaleTag("hi")).toBe("hi-IN");
+    expect(getLocaleTag("mr")).toBe("mr-IN");
+    expect(normalizeAppLanguage("unknown")).toBe("en");
+
+    const enDict = getDictionary("en");
+    const hiDict = getDictionary("hi");
+    const mrDict = getDictionary("mr");
+
+    const sectionNames = Object.keys(enDict) as Array<keyof typeof enDict>;
+    expect(Object.keys(hiDict).sort()).toEqual([...sectionNames].sort());
+    expect(Object.keys(mrDict).sort()).toEqual([...sectionNames].sort());
+
+    for (const sec of sectionNames) {
+      const enKeys = Object.keys(enDict[sec]).sort();
+      expect(Object.keys(hiDict[sec]).sort()).toEqual(enKeys);
+      expect(Object.keys(mrDict[sec]).sort()).toEqual(enKeys);
+    }
+
+    expect(translate("hi", "settings.languageSectionTitle")).toBe("ऐप की भाषा (App Language)");
+    expect(translate("mr", "settings.languageSectionTitle")).toBe("अ‍ॅपची भाषा (App Language)");
+
+    // 2. Preserve user-created custom content while translating system categories & priorities
+    expect(translateCategoryName("hi", "Personal")).toBe(hiDict.categories.Personal);
+    expect(translateCategoryName("mr", "Personal")).toBe(mrDict.categories.Personal);
+    expect(translateCategoryName("hi", "Custom Research Notes")).toBe("Custom Research Notes");
+    expect(translatePriorityLabel("mr", "urgent")).toBe(mrDict.priorities.urgent);
+
+    // 3. Date & number formatting across locales
+    expect(formatLocalizedNumber("en", 1250)).toBeTruthy();
+    expect(formatLocalizedNumber("hi", 1250)).toBeTruthy();
+    expect(formatLocalizedNumber("mr", 1250)).toBeTruthy();
+    expect(formatLocalizedDate("hi", "2026-12-20", { dateStyle: "medium" })).toBeTruthy();
+    expect(formatLocalizedDate("mr", "2026-12-20", { dateStyle: "medium" })).toBeTruthy();
+
+    // 4. Schema validation accepts en/hi/mr and rejects invalid codes
+    expect(preferencesUpdateSchema.parse({ language: "hi" }).language).toBe("hi");
+    expect(preferencesUpdateSchema.parse({ language: "mr" }).language).toBe("mr");
+    expect(preferencesUpdateSchema.safeParse({ language: "fr" }).success).toBe(false);
+
+    // 5. New users default to English ("en"), then persist across logout/login & second-device session
+    const langUser = await createUserAccount({
+      email: "language.tester@tasker.test",
+      fullName: "Language Tester",
+      passwordHash: hashPassword("LangTest#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    const initialHydrated = await getAuthenticatedUserById(langUser.id);
+    expect(initialHydrated?.preferences.language).toBe("en");
+
+    await updatePreferences(langUser.id, { language: "hi" });
+    const afterHi = await getAuthenticatedUserById(langUser.id);
+    expect(afterHi?.preferences.language).toBe("hi");
+
+    // Simulate second-device session reading synced preference
+    const secondDeviceSession = await createSessionRecord(langUser.id, true, "Second Device");
+    const deviceHydrated = await getSessionUserByToken(secondDeviceSession.rawToken);
+    expect(deviceHydrated?.preferences.language).toBe("hi");
+
+    await updatePreferences(langUser.id, { language: "mr" });
+    const reloadedAfterLogin = await getAuthenticatedUserById(langUser.id);
+    expect(reloadedAfterLogin?.preferences.language).toBe("mr");
   });
 });

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import type { SeasonId } from "@/types/seasona";
 import { SEASON_THEMES } from "@/lib/seasons";
+import { translateSeasonInfo } from "@/lib/i18n";
 import { NotificationBellPanel } from "./NotificationBellPanel";
 import { VoiceAssistantPanel } from "./VoiceAssistantPanel";
 import { SeasonBadge, SeasonIcon } from "./SeasonBadge";
@@ -31,17 +32,17 @@ import { SeasonaBrand } from "./SeasonaBrand";
 import { useSeasona } from "./SeasonaProvider";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, easy: true },
-  { href: "/today", label: "Today", icon: Sun, easy: true },
-  { href: "/upcoming", label: "Upcoming", icon: CalendarClock, easy: false },
-  { href: "/tasks", label: "All Tasks", icon: CheckSquare, easy: true },
-  { href: "/calendar", label: "Calendar", icon: Calendar, easy: true },
-  { href: "/routines", label: "Daily Routine", icon: Sunrise, easy: true },
-  { href: "/notes", label: "Notes", icon: NotebookPen, easy: false },
-  { href: "/insights", label: "Insights", icon: BarChart3, easy: false },
-  { href: "/notifications", label: "Notifications", icon: Bell, easy: false },
-  { href: "/alarms", label: "Alarms", icon: AlarmClock, easy: true },
-  { href: "/settings", label: "Settings", icon: Settings, easy: true },
+  { href: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard, easy: true },
+  { href: "/today", key: "nav.today", icon: Sun, easy: true },
+  { href: "/upcoming", key: "nav.upcoming", icon: CalendarClock, easy: false },
+  { href: "/tasks", key: "nav.allTasks", icon: CheckSquare, easy: true },
+  { href: "/calendar", key: "nav.calendar", icon: Calendar, easy: true },
+  { href: "/routines", key: "nav.routines", icon: Sunrise, easy: true },
+  { href: "/notes", key: "nav.notes", icon: NotebookPen, easy: false },
+  { href: "/insights", key: "nav.insights", icon: BarChart3, easy: false },
+  { href: "/notifications", key: "nav.notifications", icon: Bell, easy: false },
+  { href: "/alarms", key: "nav.alarms", icon: AlarmClock, easy: true },
+  { href: "/settings", key: "nav.settings", icon: Settings, easy: true },
 ];
 
 export function AppShell({
@@ -53,7 +54,8 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, setUser, activeSeason, updatePreferencesState, showToast } = useSeasona();
+  const { user, setUser, activeSeason, updatePreferencesState, showToast, language, t } =
+    useSeasona();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -85,10 +87,14 @@ export function AppShell({
     setThemeMenuOpen(false);
     if (season === "auto") {
       await updatePreferencesState({ themeMode: "auto" });
-      showToast("Seasonal theme set to automatic.");
+      showToast(t("nav.seasonSwitchedAuto"));
     } else {
       await updatePreferencesState({ themeMode: "manual", manualSeason: season });
-      showToast(`Switched to ${SEASON_THEMES[season].name} theme.`);
+      showToast(
+        t("nav.seasonSwitchedManual", {
+          season: translateSeasonInfo(language, season).name,
+        }),
+      );
     }
   };
 
@@ -132,7 +138,7 @@ export function AppShell({
                 }}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
+                <span>{t(item.key)}</span>
               </Link>
             );
           })}
@@ -144,7 +150,7 @@ export function AppShell({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold" style={{ color: "var(--text-primary)" }}>
-              Easy Mode
+              {t("nav.easyModeTitle")}
             </span>
             <button
               type="button"
@@ -158,11 +164,11 @@ export function AppShell({
                 border: "1px solid var(--border-subtle)",
               }}
             >
-              {easyMode ? "ON" : "OFF"}
+              {easyMode ? t("common.on") : t("common.off")}
             </button>
           </div>
           <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-            Larger text, larger buttons, and simpler menus.
+            {t("nav.easyModeDesc")}
           </p>
         </div>
       </aside>
@@ -213,8 +219,8 @@ export function AppShell({
                 <SeasonIcon season={activeSeason} className="h-4 w-4" />
                 <span className="hidden md:inline">
                   {user?.preferences.themeMode === "auto"
-                    ? `Auto (${SEASON_THEMES[activeSeason].name})`
-                    : SEASON_THEMES[activeSeason].name}
+                    ? `${t("nav.autoSeasonPrefix")} (${translateSeasonInfo(language, activeSeason).name})`
+                    : translateSeasonInfo(language, activeSeason).name}
                 </span>
               </button>
 
@@ -237,29 +243,32 @@ export function AppShell({
                     }}
                   >
                     <Sparkles className="h-4 w-4" aria-hidden="true" />
-                    Automatic (By Local Season)
+                    {t("nav.autoSeasonLabel")}
                   </button>
                   <div className="my-1.5 border-t" style={{ borderColor: "var(--border-subtle)" }} />
-                  {(Object.keys(SEASON_THEMES) as SeasonId[]).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => handleSelectSeason(s)}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:opacity-80"
-                      style={{
-                        backgroundColor:
-                          user?.preferences.themeMode === "manual" &&
-                          user.preferences.manualSeason === s
-                            ? "var(--accent-soft)"
-                            : "transparent",
-                      }}
-                    >
-                      <SeasonIcon season={s} className="h-4 w-4" />
-                      <span>
-                        {SEASON_THEMES[s].name} ({SEASON_THEMES[s].indianName})
-                      </span>
-                    </button>
-                  ))}
+                  {(Object.keys(SEASON_THEMES) as SeasonId[]).map((s) => {
+                    const sInfo = translateSeasonInfo(language, s);
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => handleSelectSeason(s)}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:opacity-80"
+                        style={{
+                          backgroundColor:
+                            user?.preferences.themeMode === "manual" &&
+                            user.preferences.manualSeason === s
+                              ? "var(--accent-soft)"
+                              : "transparent",
+                        }}
+                      >
+                        <SeasonIcon season={s} className="h-4 w-4" />
+                        <span>
+                          {sInfo.name} ({sInfo.indianName})
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -313,7 +322,7 @@ export function AppShell({
                     className="mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium hover:opacity-80"
                   >
                     <User className="h-4 w-4" aria-hidden="true" />
-                    Profile
+                    {t("nav.profile")}
                   </Link>
                   <Link
                     href="/settings"
@@ -321,7 +330,7 @@ export function AppShell({
                     className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium hover:opacity-80"
                   >
                     <Settings className="h-4 w-4" aria-hidden="true" />
-                    Settings
+                    {t("nav.settings")}
                   </Link>
                   <button
                     type="button"
@@ -329,7 +338,7 @@ export function AppShell({
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
                   >
                     <LogOut className="h-4 w-4" aria-hidden="true" />
-                    Sign out
+                    {t("common.signOut")}
                   </button>
                 </div>
               )}
@@ -342,9 +351,9 @@ export function AppShell({
             className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-xs font-medium sm:px-6"
             style={{ backgroundColor: "var(--badge-warn-bg)", color: "var(--badge-warn-text)", borderColor: "var(--border-subtle)" }}
           >
-            <span>Please verify your email address ({user.email}) to ensure seamless account recovery.</span>
+            <span>{t("common.verifyBanner", { email: user.email })}</span>
             <Link href="/verify-email" className="font-bold underline">
-              Verify email &rarr;
+              {t("common.verifyEmailLink")}
             </Link>
           </div>
         )}
@@ -395,7 +404,7 @@ export function AppShell({
                     }}
                   >
                     <Icon className="h-5 w-5" aria-hidden="true" />
-                    <span>{item.label}</span>
+                    <span>{t(item.key)}</span>
                   </Link>
                 );
               })}
@@ -415,11 +424,11 @@ export function AppShell({
         }}
       >
         {[
-          { href: "/dashboard", label: "Home", icon: LayoutDashboard },
-          { href: "/today", label: "Today", icon: Sun },
-          { href: "/tasks", label: "Tasks", icon: ListChecks },
-          { href: "/calendar", label: "Calendar", icon: Calendar },
-          { href: "/settings", label: "Settings", icon: Settings },
+          { href: "/dashboard", key: "nav.home", icon: LayoutDashboard },
+          { href: "/today", key: "nav.today", icon: Sun },
+          { href: "/tasks", key: "nav.tasks", icon: ListChecks },
+          { href: "/calendar", key: "nav.calendar", icon: Calendar },
+          { href: "/settings", key: "nav.settings", icon: Settings },
         ].map((item) => {
           const active = pathname === item.href;
           const Icon = item.icon;
@@ -431,7 +440,7 @@ export function AppShell({
               style={{ color: active ? "var(--accent)" : "var(--text-muted)" }}
             >
               <Icon className="h-5 w-5" aria-hidden="true" />
-              <span>{item.label}</span>
+              <span className="truncate max-w-full">{t(item.key)}</span>
             </Link>
           );
         })}

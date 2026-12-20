@@ -15,6 +15,7 @@ import type {
 } from "@/types/seasona";
 import { useSeasona } from "./SeasonaProvider";
 import { findOverlappingTasks, getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
+import { translateCategoryName, translatePriorityLabel } from "@/lib/i18n";
 
 const CATEGORIES: TaskCategoryName[] = [
   "Personal",
@@ -71,7 +72,7 @@ function TaskFormModalInner({
   onSaved: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const { user, showToast } = useSeasona();
+  const { user, showToast, language, t } = useSeasona();
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = defaultDate || getTodayDateString(tz);
 
@@ -329,12 +330,12 @@ function TaskFormModalInner({
       <form onSubmit={handleSubmit} className="p-6">
         <div className="flex items-center justify-between gap-3 border-b pb-4" style={{ borderColor: "var(--border-subtle)" }}>
           <h1 id="task-modal-heading" className="text-xl font-bold">
-            {initialTask ? "Edit Task" : "Create New Task"}
+            {initialTask ? t("tasks.modalEditTitle") : t("tasks.modalCreateTitle")}
           </h1>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close task dialog"
+            aria-label={t("common.close")}
             className="rounded-lg p-2 hover:opacity-80"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -345,7 +346,7 @@ function TaskFormModalInner({
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label htmlFor="task-title" className="text-sm font-semibold">
-                Task title <span aria-hidden="true">*</span>
+                {t("tasks.fieldTitle")} <span aria-hidden="true">*</span>
               </label>
               <button
                 type="button"
@@ -355,7 +356,7 @@ function TaskFormModalInner({
                 style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
               >
                 {listening ? <MicOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Mic className="h-3.5 w-3.5" aria-hidden="true" />}
-                {listening ? "Listening..." : "Voice input"}
+                {listening ? t("voice.listening") : t("voice.title")}
               </button>
             </div>
             <input
@@ -365,7 +366,7 @@ function TaskFormModalInner({
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Take morning walk or Submit project report"
+              placeholder={t("tasks.fieldTitlePlaceholder")}
               className="min-h-[46px] w-full rounded-xl border px-3.5 py-2.5 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
@@ -374,7 +375,7 @@ function TaskFormModalInner({
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label htmlFor="task-date" className="mb-1 block text-sm font-semibold">
-                Date <span aria-hidden="true">*</span>
+                {t("tasks.fieldDate")} <span aria-hidden="true">*</span>
               </label>
               <input
                 id="task-date"
@@ -388,7 +389,7 @@ function TaskFormModalInner({
             </div>
             <div>
               <label htmlFor="task-start" className="mb-1 block text-sm font-semibold">
-                Start time
+                {t("tasks.fieldStartTime")}
               </label>
               <input
                 id="task-start"
@@ -401,7 +402,7 @@ function TaskFormModalInner({
             </div>
             <div>
               <label htmlFor="task-end" className="mb-1 block text-sm font-semibold">
-                End time
+                {t("tasks.fieldEndTime")}
               </label>
               <input
                 id="task-end"
@@ -417,7 +418,7 @@ function TaskFormModalInner({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="task-category" className="mb-1 block text-sm font-semibold">
-                Category
+                {t("tasks.fieldCategory")}
               </label>
               <select
                 id="task-category"
@@ -428,14 +429,14 @@ function TaskFormModalInner({
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {translateCategoryName(language, c)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
               <label htmlFor="task-priority" className="mb-1 block text-sm font-semibold">
-                Priority
+                {t("tasks.fieldPriority")}
               </label>
               <select
                 id="task-priority"
@@ -446,7 +447,7 @@ function TaskFormModalInner({
               >
                 {PRIORITIES.map((p) => (
                   <option key={p.value} value={p.value}>
-                    {p.label}
+                    {translatePriorityLabel(language, p.value)}
                   </option>
                 ))}
               </select>
@@ -456,7 +457,7 @@ function TaskFormModalInner({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="task-difficulty" className="mb-1 block text-sm font-semibold">
-                Difficulty (Gems reward)
+                {t("tasks.fieldDifficulty")}
               </label>
               <select
                 id="task-difficulty"
@@ -465,9 +466,9 @@ function TaskFormModalInner({
                 className="min-h-[44px] w-full rounded-xl border px-3 py-2 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="easy">Easy (1 Gem)</option>
-                <option value="medium">Medium (2 Gems)</option>
-                <option value="hard">Hard (3 Gems)</option>
+                <option value="easy">{t("tasks.diffEasy")}</option>
+                <option value="medium">{t("tasks.diffMedium")}</option>
+                <option value="hard">{t("tasks.diffHard")}</option>
               </select>
             </div>
             <div>
@@ -765,7 +766,7 @@ function TaskFormModalInner({
             className="min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
@@ -773,7 +774,7 @@ function TaskFormModalInner({
             className="min-h-[44px] rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-60"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            {saving ? "Saving..." : initialTask ? "Save changes" : "Add task"}
+            {saving ? t("common.saving") : initialTask ? t("tasks.saveChangesBtn") : t("tasks.createBtn")}
           </button>
         </div>
       </form>

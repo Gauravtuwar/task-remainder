@@ -36,17 +36,24 @@ const AiDailyPlannerPanel = dynamic(
 import {
   addDaysToDateString,
   formatFullHeaderDate,
+  formatReadableDate,
+  formatTimeDisplay,
   getTimeGreeting,
   getTodayDateString,
   isTaskOverdue,
   resolveDeviceTimeZone,
 } from "@/lib/dates";
+import {
+  formatLocalizedNumber,
+  translateCategoryName,
+  translateSeasonInfo,
+} from "@/lib/i18n";
 import { SEASON_THEMES } from "@/lib/seasons";
 import { readResponseJson } from "@/lib/http";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, activeSeason, showToast, updatePreferencesState, refreshNotifications } =
+  const { user, activeSeason, showToast, updatePreferencesState, refreshNotifications, language, locale, t } =
     useSeasona();
 
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
@@ -168,7 +175,7 @@ export default function DashboardPage() {
       if (res.ok) {
         setQuickTitle("");
         setQuickTime("");
-        showToast("Task added for today.");
+        showToast(t("dashboard.taskAddedTodayToast"));
         await loadTasks();
         refreshNotifications();
       }
@@ -183,7 +190,7 @@ export default function DashboardPage() {
         .SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
     if (!SpeechRec) {
-      showToast("Voice input is not supported in this browser.");
+      showToast(t("dashboard.voiceNotSupported"));
       return;
     }
     const rec = new SpeechRec() as {
@@ -191,7 +198,7 @@ export default function DashboardPage() {
       onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
       start: () => void;
     };
-    rec.lang = "en-US";
+    rec.lang = locale;
     rec.onresult = (ev) => {
       const spoken = ev.results?.[0]?.[0]?.transcript || "";
       if (spoken) setQuickTitle((p) => (p ? `${p} ${spoken}` : spoken));
@@ -213,7 +220,7 @@ export default function DashboardPage() {
         });
       },
       () => {
-        showToast("Location permission declined. Using default regional weather.");
+        showToast(t("dashboard.locationDeclined"));
         updatePreferencesState({ showWeather: true });
       },
     );
@@ -235,7 +242,8 @@ export default function DashboardPage() {
     todayTasks.length > 0 ? Math.round((completedToday.length / todayTasks.length) * 100) : 0;
 
   const seasonMeta = SEASON_THEMES[activeSeason];
-  const greeting = getTimeGreeting(tz);
+  const greeting = getTimeGreeting(tz, new Date(), language);
+  const seasonTranslated = translateSeasonInfo(language, activeSeason);
 
   return (
     <AppShell onTaskMutated={loadTasks}>
@@ -252,15 +260,17 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
-                {formatFullHeaderDate(tz)}
+                {formatFullHeaderDate(tz, new Date(), locale)}
               </p>
               <h1 className="mt-1 text-2xl font-extrabold sm:text-3xl">
-                {greeting}, {user?.profile.fullName.split(" ")[0] || "Friend"}!
+                {greeting}, {user?.profile.fullName.split(" ")[0] || t("dashboard.friendFallback")}!
               </h1>
               <p className="mt-1.5 text-sm sm:text-base" style={{ color: "var(--text-secondary)" }}>
-                {greeting === "Good morning"
-                  ? "Good morning! Let's make today productive."
-                  : seasonMeta.greeting}
+                {language !== "en"
+                  ? seasonTranslated.tagline
+                  : greeting === "Good morning"
+                    ? t("dashboard.morningGreetingSub")
+                    : seasonMeta.greeting}
               </p>
             </div>
 
@@ -271,7 +281,7 @@ export default function DashboardPage() {
                   style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
                 >
                   <CloudSun className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  <span>{Math.round(weather.temperatureC)}°C</span>
+                  <span>{formatLocalizedNumber(language, Math.round(weather.temperatureC))}°C</span>
                 </div>
               ) : (
                 <button
@@ -281,7 +291,7 @@ export default function DashboardPage() {
                   style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
                 >
                   <CloudSun className="h-4 w-4" aria-hidden="true" />
-                  Show Weather
+                  {t("dashboard.showWeather")}
                 </button>
               )}
 
@@ -292,7 +302,7 @@ export default function DashboardPage() {
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
               >
                 <Target className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                Focus Mode
+                {t("dashboard.focusMode")}
               </button>
 
               <button
@@ -305,7 +315,7 @@ export default function DashboardPage() {
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                New Task
+                {t("dashboard.newTask")}
               </button>
             </div>
           </div>
@@ -313,20 +323,20 @@ export default function DashboardPage() {
           {/* Quick Add Task Bar */}
           <form onSubmit={handleQuickAdd} className="mt-6 flex flex-col gap-2.5 sm:flex-row">
             <label htmlFor="quick-add-input" className="visually-hidden">
-              Quick add task for today
+              {t("dashboard.quickAddTitle")}
             </label>
             <input
               id="quick-add-input"
               type="text"
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="Quick add a task for today (e.g., Drink water, Call Mom, Finish slides)..."
+              placeholder={t("dashboard.quickAddPlaceholder")}
               className="min-h-[48px] flex-1 rounded-2xl border px-4 py-2.5 text-sm sm:text-base"
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
             />
             <div className="flex gap-2">
               <label htmlFor="quick-add-time" className="visually-hidden">
-                Optional time
+                {t("tasks.fieldStartTime")}
               </label>
               <input
                 id="quick-add-time"
@@ -339,7 +349,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={handleVoiceQuickAdd}
-                aria-label="Voice input for quick task"
+                aria-label={t("voice.openAria")}
                 className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-2xl border"
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
               >
@@ -351,7 +361,7 @@ export default function DashboardPage() {
                 className="min-h-[48px] rounded-2xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                {quickAdding ? "Adding..." : "Quick Add"}
+                {quickAdding ? t("dashboard.addingBtn") : t("dashboard.quickAddBtn")}
               </button>
             </div>
           </form>
@@ -361,23 +371,33 @@ export default function DashboardPage() {
         <StreakSection refreshKey={streakRefreshKey} />
 
         {/* Overview KPI Strip */}
-        <section aria-label="Today's Overview" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section aria-label={t("dashboard.productivityOverview")} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
-              label: "Total Tasks",
-              value: totalTasksCount,
-              sub: `${totalPendingCount} pending · ${totalCompletedCount} completed`,
+              label: t("dashboard.totalTasks"),
+              value: formatLocalizedNumber(language, totalTasksCount),
+              sub: t("dashboard.pendingCompletedSummary", {
+                pending: formatLocalizedNumber(language, totalPendingCount),
+                completed: formatLocalizedNumber(language, totalCompletedCount),
+              }),
             },
             {
-              label: "Today's Tasks",
-              value: todayTasks.length,
-              sub: `${completedToday.length} completed (${completionPct}%)`,
+              label: t("tasks.todayTitle"),
+              value: formatLocalizedNumber(language, todayTasks.length),
+              sub: t("dashboard.completedPctSummary", {
+                completed: formatLocalizedNumber(language, completedToday.length),
+                pct: formatLocalizedNumber(language, completionPct),
+              }),
             },
-            { label: "Upcoming (7 Days)", value: upcomingTasks.length, sub: "Scheduled ahead" },
             {
-              label: "Overdue",
-              value: overdueTasks.length,
-              sub: overdueTasks.length > 0 ? "Easy to reschedule" : "All caught up",
+              label: t("dashboard.upcoming7Days"),
+              value: formatLocalizedNumber(language, upcomingTasks.length),
+              sub: t("dashboard.scheduledAhead"),
+            },
+            {
+              label: t("dashboard.overdue"),
+              value: formatLocalizedNumber(language, overdueTasks.length),
+              sub: overdueTasks.length > 0 ? t("dashboard.easyReschedule") : t("dashboard.allCaughtUp"),
               alert: overdueTasks.length > 0,
             },
           ].map((stat) => (
@@ -413,11 +433,13 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2 text-red-800">
                 <AlertCircle className="h-5 w-5" aria-hidden="true" />
                 <h2 className="text-base font-bold">
-                  Needs a gentle reschedule ({overdueTasks.length})
+                  {t("dashboard.needsGentleReschedule", {
+                    count: formatLocalizedNumber(language, overdueTasks.length),
+                  })}
                 </h2>
               </div>
               <p className="text-xs text-red-700">
-                No stress—tap Tomorrow or Reschedule on any item.
+                {t("dashboard.rescheduleHint")}
               </p>
             </div>
             <div className="mt-3 space-y-2.5">
@@ -456,10 +478,10 @@ export default function DashboardPage() {
           {/* Today's Schedule / Pending */}
           <section className={easyMode ? "space-y-4" : "space-y-4 lg:col-span-8"}>
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">Today&apos;s Schedule</h2>
+              <h2 className="text-xl font-bold">{t("dashboard.todaysPlan")}</h2>
               <div className="flex items-center gap-3">
                 <Link href="/today" className="text-xs font-semibold hover:underline" style={{ color: "var(--accent)" }}>
-                  Open Today view &rarr;
+                  {t("dashboard.openTodayView")}
                 </Link>
               </div>
             </div>
@@ -480,9 +502,9 @@ export default function DashboardPage() {
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
               >
                 <Sparkles className="mx-auto h-8 w-8" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                <h3 className="mt-3 text-base font-bold">Your pending list for today is clear</h3>
+                <h3 className="mt-3 text-base font-bold">{t("dashboard.noTasksToday")}</h3>
                 <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-                  Use Quick Add above or browse Templates in All Tasks to plan your next step.
+                  {t("dashboard.noTasksTodayDesc")}
                 </p>
               </div>
             ) : (
@@ -506,7 +528,9 @@ export default function DashboardPage() {
               <div className="pt-4">
                 <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
                   <CheckCircle2 className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  Completed Today ({completedToday.length})
+                  {t("dashboard.completedToday", {
+                    count: formatLocalizedNumber(language, completedToday.length),
+                  })}
                 </h2>
                 <div className="space-y-2.5">
                   {completedToday.map((t) => (
@@ -534,15 +558,15 @@ export default function DashboardPage() {
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
               >
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold">Productivity Overview</h2>
+                  <h2 className="text-base font-bold">{t("dashboard.productivityOverview")}</h2>
                   <Link href="/insights" className="text-xs font-semibold hover:underline" style={{ color: "var(--accent)" }}>
-                    Insights
+                    {t("nav.insights")}
                   </Link>
                 </div>
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-xs font-semibold">
-                    <span>Today&apos;s progress</span>
-                    <span>{completionPct}%</span>
+                    <span>{t("dashboard.todaysProgress")}</span>
+                    <span>{formatLocalizedNumber(language, completionPct)}%</span>
                   </div>
                   <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface-soft)" }}>
                     <div
@@ -565,14 +589,14 @@ export default function DashboardPage() {
                         isBreak: true,
                       }),
                     });
-                    showToast("Added a 15-minute break reminder.");
+                    showToast(t("dashboard.breakAddedToast"));
                     loadTasks();
                   }}
                   className="mt-4 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold"
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <Coffee className="h-4 w-4" aria-hidden="true" />
-                  Schedule a Break Reminder
+                  {t("dashboard.scheduleBreakBtn")}
                 </button>
               </div>
 
@@ -582,14 +606,14 @@ export default function DashboardPage() {
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
               >
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold">Upcoming This Week</h2>
+                  <h2 className="text-base font-bold">{t("dashboard.upcomingThisWeek")}</h2>
                   <Link href="/upcoming" className="text-xs font-semibold hover:underline" style={{ color: "var(--accent)" }}>
-                    See all
+                    {t("dashboard.seeAll")}
                   </Link>
                 </div>
                 {upcomingTasks.length === 0 ? (
                   <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-                    No upcoming tasks scheduled for the next 7 days.
+                    {t("dashboard.noUpcoming7d")}
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2.5">
@@ -601,7 +625,9 @@ export default function DashboardPage() {
                       >
                         <p className="font-semibold">{u.title}</p>
                         <p className="mt-0.5" style={{ color: "var(--text-muted)" }}>
-                          {u.scheduledDate} {u.startTime ? `· ${u.startTime}` : ""} · {u.categoryName}
+                          {formatReadableDate(u.scheduledDate, tz, locale)}{" "}
+                          {u.startTime ? `· ${formatTimeDisplay(u.startTime, locale)}` : ""} ·{" "}
+                          {translateCategoryName(language, u.categoryName)}
                         </p>
                       </li>
                     ))}
@@ -615,13 +641,13 @@ export default function DashboardPage() {
                 style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)", boxShadow: "var(--shadow-card)" }}
               >
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold">Calendar Preview</h2>
+                  <h2 className="text-base font-bold">{t("dashboard.calendarPreview")}</h2>
                   <Link href="/calendar" className="text-xs font-semibold hover:underline" style={{ color: "var(--accent)" }}>
-                    Full Calendar
+                    {t("dashboard.fullCalendar")}
                   </Link>
                 </div>
                 <p className="mt-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-                  View Monthly, Weekly, Daily, and Agenda layouts, drag tasks to reschedule, or export `.ics`.
+                  {t("dashboard.calendarPreviewDesc")}
                 </p>
                 <Link
                   href="/calendar"
@@ -629,7 +655,7 @@ export default function DashboardPage() {
                   style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
                 >
                   <Calendar className="h-4 w-4" aria-hidden="true" />
-                  Open Interactive Calendar
+                  {t("dashboard.openCalendarBtn")}
                 </Link>
               </div>
             </aside>

@@ -31,6 +31,7 @@ import {
   getTodayDateString,
   resolveDeviceTimeZone,
 } from "@/lib/dates";
+import { translateDayName } from "@/lib/i18n";
 
 type CalView = "month" | "week" | "day" | "agenda";
 
@@ -54,7 +55,7 @@ interface CalendarIntegrationsState {
 function CalendarPageInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user, showToast, refreshNotifications } = useSeasona();
+  const { user, showToast, refreshNotifications, language, locale, t } = useSeasona();
 
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = getTodayDateString(tz);
@@ -171,7 +172,7 @@ function CalendarPageInner() {
     const [y, m, d] = cursorDate.split("-").map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d));
     if (view === "day") {
-      return new Intl.DateTimeFormat("en-US", {
+      return new Intl.DateTimeFormat(locale, {
         weekday: "long",
         month: "long",
         day: "numeric",
@@ -179,12 +180,12 @@ function CalendarPageInner() {
         timeZone: "UTC",
       }).format(dt);
     }
-    return new Intl.DateTimeFormat("en-US", {
+    return new Intl.DateTimeFormat(locale, {
       month: "long",
       year: "numeric",
       timeZone: "UTC",
     }).format(dt);
-  }, [cursorDate, view]);
+  }, [cursorDate, view, locale]);
 
   const handleImportIcs = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -211,10 +212,10 @@ function CalendarPageInner() {
   };
 
   const dayNames = useMemo(() => {
-    const base = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const base = [0, 1, 2, 3, 4, 5, 6].map((idx) => translateDayName(language, idx, true));
     const start = user?.preferences.weekStartsOn ?? 1;
     return [...base.slice(start), ...base.slice(0, start)];
-  }, [user?.preferences.weekStartsOn]);
+  }, [user?.preferences.weekStartsOn, language]);
 
   return (
     <AppShell onTaskMutated={loadData}>
@@ -224,10 +225,10 @@ function CalendarPageInner() {
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <CalendarIcon className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Interactive Calendar
+              {t("tasks.calendarTitle")}
             </h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Click any date to schedule, click any task to edit, or drag tasks across days.
+              {t("tasks.calendarSubtitle")}
             </p>
           </div>
 
@@ -243,7 +244,7 @@ function CalendarPageInner() {
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              New Event
+              {t("dashboard.newTask")}
             </button>
           </div>
         </div>
@@ -281,7 +282,7 @@ function CalendarPageInner() {
               className="min-h-[38px] rounded-xl border px-3 text-xs font-semibold sm:min-h-[40px] sm:px-3.5"
               style={{ borderColor: "var(--border-subtle)" }}
             >
-              Today
+              {t("tasks.goToToday")}
             </button>
             <button
               type="button"
@@ -304,13 +305,13 @@ function CalendarPageInner() {
             <h2 className="ml-1 text-base font-bold sm:ml-2 sm:text-lg">{headerLabel}</h2>
           </div>
 
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Calendar views">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t("tasks.calendarTitle")}>
             {(
               [
-                { id: "month", label: "Monthly" },
-                { id: "week", label: "Weekly" },
-                { id: "day", label: "Daily" },
-                { id: "agenda", label: "Agenda" },
+                { id: "month", label: t("tasks.calendarMonthly") },
+                { id: "week", label: t("tasks.calendarWeekly") },
+                { id: "day", label: t("tasks.calendarDaily") },
+                { id: "agenda", label: t("tasks.calendarAgenda") },
               ] as const
             ).map((v) => (
               <button

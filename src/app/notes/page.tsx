@@ -12,7 +12,7 @@ const MOODS = ["calm", "focused", "grateful", "energized", "reflective"];
 
 export default function NotesPage() {
   const router = useRouter();
-  const { user, showToast } = useSeasona();
+  const { user, showToast, t } = useSeasona();
   const tz = user?.profile.timezone || "UTC";
   const today = getTodayDateString(tz);
 
@@ -87,10 +87,10 @@ export default function NotesPage() {
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <NotebookPen className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Notes &amp; Reflections
+              {t("tasks.notesTitle")}
             </h1>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Capture quick thoughts, grocery lists, or daily reflections.
+              {t("tasks.notesSubtitle")}
             </p>
           </div>
           <search className="relative w-full sm:w-72">

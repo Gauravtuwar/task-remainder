@@ -21,7 +21,7 @@ const TaskFormModal = dynamic(
 
 export default function TodayTasksPage() {
   const router = useRouter();
-  const { user, refreshNotifications } = useSeasona();
+  const { user, refreshNotifications, locale, t } = useSeasona();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -64,11 +64,11 @@ export default function TodayTasksPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
-              {formatFullHeaderDate(tz)}
+              {formatFullHeaderDate(tz, new Date(), locale)}
             </p>
             <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
               <Sun className="h-7 w-7" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Today&apos;s Tasks
+              {t("tasks.todayTitle")}
             </h1>
           </div>
 
@@ -80,7 +80,7 @@ export default function TodayTasksPage() {
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
               <Target className="h-4 w-4" aria-hidden="true" />
-              Focus Mode
+              {t("dashboard.focusMode")}
             </button>
             <button
               type="button"
@@ -92,7 +92,7 @@ export default function TodayTasksPage() {
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Add for Today
+              {t("tasks.addForToday")}
             </button>
           </div>
         </div>
@@ -104,18 +104,18 @@ export default function TodayTasksPage() {
             className="rounded-2xl border p-10 text-center"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
-            <p className="text-base font-bold">Nothing scheduled for today yet</p>
+            <p className="text-base font-bold">{t("tasks.nothingToday")}</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-              Add a task to plan your morning, afternoon, or evening calmly.
+              {t("tasks.nothingTodayDesc")}
             </p>
           </div>
         ) : (
           <div className="space-y-6">
             {[
-              { title: "Morning", list: morning },
-              { title: "Afternoon", list: afternoon },
-              { title: "Evening", list: evening },
-              { title: "Anytime Today", list: anytime },
+              { title: t("tasks.morning"), list: morning },
+              { title: t("tasks.afternoon"), list: afternoon },
+              { title: t("tasks.evening"), list: evening },
+              { title: t("tasks.anytimeToday"), list: anytime },
             ]
               .filter((g) => g.list.length > 0)
               .map((group) => (
