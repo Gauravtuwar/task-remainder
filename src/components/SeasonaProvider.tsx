@@ -738,6 +738,13 @@ export function SeasonaProvider({
 
   return (
     <SeasonaContext.Provider value={value}>
+      <a
+        href="#main-content"
+        className="visually-hidden focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-xl focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:shadow-lg"
+        style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+      >
+        Skip to main content
+      </a>
       <BackgroundVideo
         season={activeSeason}
         reducedMotion={Boolean(user?.preferences.reducedMotion)}

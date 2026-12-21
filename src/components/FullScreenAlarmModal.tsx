@@ -308,12 +308,12 @@ export function FullScreenAlarmModal({
           </span>
         </div>
 
-        <h1
+        <h2
           id="fullscreen-alarm-title"
           className="mt-3 max-w-xl break-words text-2xl font-extrabold sm:text-3xl"
         >
           {alarm.title}
-        </h1>
+        </h2>
 
         {alarm.description && (
           <p

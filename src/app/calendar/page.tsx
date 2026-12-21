@@ -41,14 +41,14 @@ import {
 type CalView = "month" | "week" | "day" | "agenda";
 
 const CATEGORY_COLORS: Record<string, string> = {
-  Personal: "#3B82F6",
-  Study: "#8B5CF6",
-  Work: "#EA580C",
-  Health: "#10B981",
-  Family: "#EC4899",
-  Shopping: "#F59E0B",
-  Exercise: "#06B6D4",
-  Other: "#64748B",
+  Personal: "#1D4ED8",
+  Study: "#6D28D9",
+  Work: "#C2410C",
+  Health: "#047857",
+  Family: "#BE185D",
+  Shopping: "#B45309",
+  Exercise: "#0E7490",
+  Other: "#475569",
 };
 
 interface CalendarIntegrationsState {

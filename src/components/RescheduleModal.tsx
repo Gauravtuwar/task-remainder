@@ -118,9 +118,9 @@ export function RescheduleModal({
               <CalendarClock className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 id="reschedule-title" className="text-lg font-bold">
+              <h2 id="reschedule-title" className="text-lg font-bold">
                 {t("tasks.rescheduleTitle")}
-              </h1>
+              </h2>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {task.title}
               </p>

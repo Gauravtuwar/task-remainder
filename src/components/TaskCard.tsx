@@ -178,20 +178,24 @@ export const TaskCard = React.memo(function TaskCard({
             onClick={() => toggleComplete(false)}
             aria-pressed={completed}
             aria-label={completed ? `Undo completion of ${task.title}` : `Mark ${task.title} complete`}
-            className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-transform active:scale-95"
-            style={{
-              borderColor: completed ? "var(--accent)" : "var(--border-strong)",
-              backgroundColor: completed ? "var(--accent)" : "transparent",
-              color: "var(--accent-contrast)",
-            }}
+            className="-ml-2 -mt-1.5 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full transition-transform active:scale-95"
           >
-            {completed && <Check className="h-4 w-4" aria-hidden="true" />}
+            <span
+              className="flex h-7 w-7 items-center justify-center rounded-full border-2"
+              style={{
+                borderColor: completed ? "var(--accent)" : "var(--border-strong)",
+                backgroundColor: completed ? "var(--accent)" : "transparent",
+                color: "var(--accent-contrast)",
+              }}
+            >
+              {completed && <Check className="h-4 w-4" aria-hidden="true" />}
+            </span>
           </button>
 
           <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3
-              className={`text-base font-semibold leading-snug ${
+              className={`min-w-0 break-words text-base font-semibold leading-snug ${
                 completed ? "line-through opacity-70" : ""
               }`}
             >

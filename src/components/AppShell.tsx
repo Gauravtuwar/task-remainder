@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -59,6 +59,33 @@ export function AppShell({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setThemeMenuOpen(false);
+        setProfileMenuOpen(false);
+        setMobileNavOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (themeMenuOpen && themeMenuRef.current && !themeMenuRef.current.contains(target)) {
+        setThemeMenuOpen(false);
+      }
+      if (profileMenuOpen && profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [themeMenuOpen, profileMenuOpen]);
 
   const easyMode = Boolean(user?.preferences.easyMode);
   const visibleNav = easyMode ? NAV_ITEMS.filter((item) => item.easy) : NAV_ITEMS;
@@ -204,7 +231,7 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-2.5 md:gap-3">
             {/* Quick Seasonal Switcher */}
-            <div className="relative">
+            <div className="relative" ref={themeMenuRef}>
               <button
                 type="button"
                 onClick={() => setThemeMenuOpen((o) => !o)}
@@ -278,7 +305,7 @@ export function AppShell({
             <NotificationBellPanel onTaskMutated={onTaskMutated} />
 
             {/* Profile Menu */}
-            <div className="relative">
+            <div className="relative" ref={profileMenuRef}>
               <button
                 type="button"
                 onClick={() => setProfileMenuOpen((o) => !o)}
@@ -388,6 +415,7 @@ export function AppShell({
           />
           <div
             role="dialog"
+            aria-modal="true"
             aria-label="Mobile Navigation"
             className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r p-5 shadow-2xl"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
@@ -398,7 +426,7 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Close navigation menu"
-                className="rounded-lg p-2"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -411,6 +439,7 @@ export function AppShell({
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={active ? "page" : undefined}
                     onClick={() => setMobileNavOpen(false)}
                     className="flex min-h-[46px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold"
                     style={{
@@ -451,6 +480,7 @@ export function AppShell({
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               className="flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold"
               style={{ color: active ? "var(--accent)" : "var(--text-muted)" }}
             >

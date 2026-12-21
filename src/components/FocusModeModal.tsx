@@ -104,9 +104,9 @@ export function FocusModeModal({
 
         {!currentTask ? (
           <div className="py-12">
-            <h1 id="focus-mode-title" className="text-2xl font-bold">
+            <h2 id="focus-mode-title" className="text-2xl font-bold">
               {t("focus.allDoneTitle")}
-            </h1>
+            </h2>
             <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
               {t("focus.allDoneDesc")}
             </p>
@@ -120,9 +120,9 @@ export function FocusModeModal({
                 category: translateCategoryName(language, currentTask.categoryName),
               })}
             </p>
-            <h1 id="focus-mode-title" className="mt-2 text-2xl font-bold">
+            <h2 id="focus-mode-title" className="mt-2 text-2xl font-bold">
               {currentTask.title}
-            </h1>
+            </h2>
             {currentTask.description && (
               <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
                 {currentTask.description}

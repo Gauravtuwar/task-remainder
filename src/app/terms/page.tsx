@@ -59,7 +59,7 @@ export default function TermsPage() {
             </p>
           </section>
           <div className="pt-4">
-            <Link href="/" className="text-sm font-bold underline" style={{ color: "var(--accent)" }}>
+            <Link href="/" className="inline-flex min-h-[44px] items-center text-sm font-bold underline" style={{ color: "var(--accent)" }}>
               &larr; Return to TASKER
             </Link>
           </div>

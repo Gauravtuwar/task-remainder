@@ -43,7 +43,7 @@ export default function PrivacyPolicyPage() {
           <section className="space-y-2">
             <h2 className="text-lg font-bold">1. Information We Store</h2>
             <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              We store only the information required to run your planner: your name, email address, securely hashed password (never stored in plain text), time zone, tasks, reminders, routines, notes, and accessibility preferences.
+              We store only the information required to run your planner: your name, email address, securely hashed password (never stored in plain text), time zone, tasks, reminders, alarms, habits, streaks, Gems, routines, notes, and accessibility or language preferences. Operational diagnostics scrub personal emails, tokens, and credentials, and TASKER does not run third-party advertising trackers.
             </p>
           </section>
           <section className="space-y-2">
@@ -59,7 +59,7 @@ export default function PrivacyPolicyPage() {
             </p>
           </section>
           <div className="pt-4">
-            <Link href="/" className="text-sm font-bold underline" style={{ color: "var(--accent)" }}>
+            <Link href="/" className="inline-flex min-h-[44px] items-center text-sm font-bold underline" style={{ color: "var(--accent)" }}>
               &larr; Return to TASKER
             </Link>
           </div>

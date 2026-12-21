@@ -522,18 +522,18 @@ export default function SettingsPage() {
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
+            <div className="min-w-0">
               <label htmlFor="sound-choice" className="mb-1 block text-sm font-semibold">
                 {t("settings.notifChimeLabel")}
               </label>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 gap-2">
                 <select
                   id="sound-choice"
                   value={prefs.soundChoice}
                   onChange={(e) =>
                     updatePreferencesState({ soundChoice: e.target.value as SoundChoice })
                   }
-                  className="min-h-[44px] flex-1 rounded-xl border px-3 text-sm"
+                  className="min-h-[44px] w-full min-w-0 flex-1 rounded-xl border px-3 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
                   {SOUND_OPTIONS.map((opt) => (
@@ -941,7 +941,7 @@ export default function SettingsPage() {
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs"
                       style={{
                         borderColor: "var(--border-subtle)",
-                        backgroundColor: "var(--bg-surface-muted)",
+                        backgroundColor: "var(--bg-surface-soft)",
                       }}
                     >
                       <div className="min-w-0">
@@ -1017,9 +1017,9 @@ export default function SettingsPage() {
         className="m-auto w-[min(92vw,420px)] rounded-2xl border p-6 shadow-2xl"
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
       >
-        <h1 id="del-acc-title" className="text-lg font-bold text-red-800">
+        <h2 id="del-acc-title" className="text-lg font-bold text-red-800">
           {t("settings.deleteDialogTitle")}
-        </h1>
+        </h2>
         <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
           {t("settings.deleteDialogDesc")}
         </p>

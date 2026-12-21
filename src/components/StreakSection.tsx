@@ -400,9 +400,9 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
               <Flame className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 id="unfreeze-dialog-title" className="text-lg font-bold">
+              <h2 id="unfreeze-dialog-title" className="text-lg font-bold">
                 {t("streak.unfreezeDialogTitle", { fine: streak.fineAmountInr })}
-              </h1>
+              </h2>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {t("streak.unfreezeDialogSub", {
                   count: formatLocalizedNumber(language, streak.currentStreak),
@@ -486,9 +486,9 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
               <Gem className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 id="gems-dialog-title" className="text-lg font-bold">
+              <h2 id="gems-dialog-title" className="text-lg font-bold">
                 {t("streak.gemsModalTitle")}
-              </h1>
+              </h2>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {t("streak.gemsWalletRates")}
               </p>

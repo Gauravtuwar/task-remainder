@@ -472,9 +472,9 @@ function TaskFormModalInner({
     >
       <form onSubmit={handleSubmit} className="p-6">
         <div className="flex items-center justify-between gap-3 border-b pb-4" style={{ borderColor: "var(--border-subtle)" }}>
-          <h1 id="task-modal-heading" className="text-xl font-bold">
+          <h2 id="task-modal-heading" className="text-xl font-bold">
             {initialTask ? t("tasks.modalEditTitle") : t("tasks.modalCreateTitle")}
-          </h1>
+          </h2>
           <button
             type="button"
             onClick={onClose}
