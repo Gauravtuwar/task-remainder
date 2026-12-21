@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Plus, Sun, Target } from "lucide-react";
@@ -21,7 +21,7 @@ const TaskFormModal = dynamic(
 
 export default function TodayTasksPage() {
   const router = useRouter();
-  const { user, refreshNotifications, locale, t } = useSeasona();
+  const { user, refreshNotifications, showToast, locale, t } = useSeasona();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -37,26 +37,67 @@ export default function TodayTasksPage() {
         router.push("/login");
         return;
       }
-      if (res.ok) {
-        const d = (await res.json()) as { tasks: TaskRecord[] };
-        setTasks(d.tasks || []);
+      if (!res.ok) {
+        showToast(t("common.loadErrorToast"));
+        return;
       }
+      const d = (await res.json()) as { tasks: TaskRecord[] };
+      setTasks(d.tasks || []);
+    } catch {
+      showToast(t("common.loadErrorToast"));
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, showToast, t]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadTasks();
     }, 0);
-    return () => clearTimeout(t);
+    const onReconnect = () => void loadTasks();
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("tasker:reconnected", onReconnect);
+    };
   }, [loadTasks]);
 
-  const morning = tasks.filter((t) => t.startTime && t.startTime < "12:00");
-  const afternoon = tasks.filter((t) => t.startTime && t.startTime >= "12:00" && t.startTime < "17:00");
-  const evening = tasks.filter((t) => t.startTime && t.startTime >= "17:00");
-  const anytime = tasks.filter((t) => !t.startTime);
+  const groups = useMemo(
+    () =>
+      [
+        {
+          title: t("tasks.morning"),
+          list: tasks.filter((item) => item.startTime && item.startTime < "12:00"),
+        },
+        {
+          title: t("tasks.afternoon"),
+          list: tasks.filter(
+            (item) => item.startTime && item.startTime >= "12:00" && item.startTime < "17:00",
+          ),
+        },
+        {
+          title: t("tasks.evening"),
+          list: tasks.filter((item) => item.startTime && item.startTime >= "17:00"),
+        },
+        {
+          title: t("tasks.anytimeToday"),
+          list: tasks.filter((item) => !item.startTime),
+        },
+      ].filter((g) => g.list.length > 0),
+    [tasks, t],
+  );
+
+  const handleEditTask = useCallback((task: TaskRecord) => {
+    setEditingTask(task);
+    setModalOpen(true);
+  }, []);
+
+  const handleModalSaved = useCallback(() => {
+    setModalOpen(false);
+    setEditingTask(null);
+    void loadTasks();
+    refreshNotifications();
+  }, [loadTasks, refreshNotifications]);
 
   return (
     <AppShell onTaskMutated={loadTasks}>
@@ -111,29 +152,19 @@ export default function TodayTasksPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {[
-              { title: t("tasks.morning"), list: morning },
-              { title: t("tasks.afternoon"), list: afternoon },
-              { title: t("tasks.evening"), list: evening },
-              { title: t("tasks.anytimeToday"), list: anytime },
-            ]
-              .filter((g) => g.list.length > 0)
-              .map((group) => (
-                <section key={group.title} className="space-y-3">
-                  <h2 className="text-lg font-bold">{group.title}</h2>
-                  {group.list.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      onEdit={(task) => {
-                        setEditingTask(task);
-                        setModalOpen(true);
-                      }}
-                      onMutated={loadTasks}
-                    />
-                  ))}
-                </section>
-              ))}
+            {groups.map((group) => (
+              <section key={group.title} className="space-y-3">
+                <h2 className="text-lg font-bold">{group.title}</h2>
+                {group.list.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    onEdit={handleEditTask}
+                    onMutated={loadTasks}
+                  />
+                ))}
+              </section>
+            ))}
           </div>
         )}
       </div>
@@ -145,12 +176,7 @@ export default function TodayTasksPage() {
           setModalOpen(false);
           setEditingTask(null);
         }}
-        onSaved={() => {
-          setModalOpen(false);
-          setEditingTask(null);
-          loadTasks();
-          refreshNotifications();
-        }}
+        onSaved={handleModalSaved}
       />
 
       <FocusModeModal

@@ -31,6 +31,9 @@ export default function RoutinesPage() {
   const [timeSlot, setTimeSlot] = useState("07:30");
   const [durationMinutes, setDurationMinutes] = useState(15);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [starterBusy, setStarterBusy] = useState(false);
+  const [busyIds, setBusyIds] = useState<string[]>([]);
 
   const tz = user?.profile.timezone || "UTC";
   const today = getTodayDateString(tz);
@@ -42,60 +45,108 @@ export default function RoutinesPage() {
         router.push("/login");
         return;
       }
-      if (res.ok) {
-        const d = (await res.json()) as { routines: DailyRoutineRecord[] };
-        setRoutines(d.routines || []);
+      if (!res.ok) {
+        showToast(t("common.loadErrorToast"));
+        return;
       }
+      const d = (await res.json()) as { routines: DailyRoutineRecord[] };
+      setRoutines(d.routines || []);
+    } catch {
+      showToast(t("common.loadErrorToast"));
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, showToast, t]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadRoutines();
     }, 0);
-    return () => clearTimeout(t);
+    const onReconnect = () => void loadRoutines();
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("tasker:reconnected", onReconnect);
+    };
   }, [loadRoutines]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    const res = await fetch("/api/routines", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ period, title: title.trim(), timeSlot, durationMinutes }),
-    });
-    if (res.ok) {
-      setTitle("");
-      showToast(t("routines.addedToast"));
-      loadRoutines();
+    if (submitting || !title.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/routines", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ period, title: title.trim(), timeSlot, durationMinutes }),
+      });
+      if (res.ok) {
+        setTitle("");
+        showToast(t("routines.addedToast"));
+        await loadRoutines();
+      } else {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(d.error || t("routines.saveErrorToast"));
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const toggleDone = async (id: string) => {
-    const res = await fetch(`/api/routines/${encodeURIComponent(id)}`, { method: "PATCH" });
-    if (res.ok) loadRoutines();
+    if (busyIds.includes(id)) return;
+    setBusyIds((prev) => [...prev, id]);
+    try {
+      const res = await fetch(`/api/routines/${encodeURIComponent(id)}`, { method: "PATCH" });
+      if (res.ok) {
+        const d = (await res.json()) as { routine: DailyRoutineRecord };
+        setRoutines((prev) => prev.map((r) => (r.id === id ? d.routine : r)));
+      } else {
+        showToast(t("routines.toggleErrorToast"));
+      }
+    } finally {
+      setBusyIds((prev) => prev.filter((item) => item !== id));
+    }
   };
 
   const removeRoutine = async (id: string) => {
-    const res = await fetch(`/api/routines/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (res.ok) {
-      showToast(t("routines.removedToast"));
-      loadRoutines();
+    if (busyIds.includes(id)) return;
+    setBusyIds((prev) => [...prev, id]);
+    try {
+      const res = await fetch(`/api/routines/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (res.ok) {
+        setRoutines((prev) => prev.filter((r) => r.id !== id));
+        showToast(t("routines.removedToast"));
+      } else {
+        showToast(t("routines.deleteErrorToast"));
+      }
+    } finally {
+      setBusyIds((prev) => prev.filter((item) => item !== id));
     }
   };
 
   const addStarterSet = async () => {
-    for (const item of STARTER_ROUTINES) {
-      await fetch("/api/routines", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(item),
-      });
+    if (starterBusy) return;
+    setStarterBusy(true);
+    try {
+      const responses = await Promise.all(
+        STARTER_ROUTINES.map((item) =>
+          fetch("/api/routines", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item),
+          }),
+        ),
+      );
+      if (responses.some((res) => !res.ok)) {
+        showToast(t("routines.saveErrorToast"));
+      } else {
+        showToast(t("routines.starterAddedToast"));
+      }
+      await loadRoutines();
+    } finally {
+      setStarterBusy(false);
     }
-    showToast(t("routines.starterAddedToast"));
-    loadRoutines();
   };
 
   const periods: Array<{
@@ -144,11 +195,12 @@ export default function RoutinesPage() {
             {activeTab === "routines" && routines.length === 0 && !loading && (
               <button
                 type="button"
+                disabled={starterBusy}
                 onClick={addStarterSet}
-                className="min-h-[40px] rounded-xl border px-4 py-1.5 text-xs font-semibold"
+                className="min-h-[40px] rounded-xl border px-4 py-1.5 text-xs font-semibold disabled:opacity-60"
                 style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
               >
-                {t("routines.addStarterIdeas")}
+                {starterBusy ? t("common.saving") : t("routines.addStarterIdeas")}
               </button>
             )}
           </div>
@@ -227,11 +279,12 @@ export default function RoutinesPage() {
           <div className="flex items-end sm:col-span-2">
             <button
               type="submit"
-              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold"
+              disabled={submitting || !title.trim()}
+              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold disabled:opacity-60"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              {t("common.add")}
+              {submitting ? t("common.saving") : t("common.add")}
             </button>
           </div>
         </form>
@@ -260,6 +313,7 @@ export default function RoutinesPage() {
                   <ul className="mt-3 space-y-2.5">
                     {list.map((r) => {
                       const doneToday = r.lastCompletedDate === today;
+                      const isBusy = busyIds.includes(r.id);
                       return (
                         <li
                           key={r.id}
@@ -271,9 +325,10 @@ export default function RoutinesPage() {
                         >
                           <button
                             type="button"
+                            disabled={isBusy}
                             onClick={() => toggleDone(r.id)}
                             aria-pressed={doneToday}
-                            className="flex flex-1 items-center gap-2.5 text-left"
+                            className="flex flex-1 items-center gap-2.5 text-left disabled:opacity-60"
                           >
                             <span
                               className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
@@ -296,9 +351,10 @@ export default function RoutinesPage() {
                           </button>
                           <button
                             type="button"
+                            disabled={isBusy}
                             onClick={() => removeRoutine(r.id)}
                             aria-label={`${t("common.delete")} ${r.title}`}
-                            className="rounded-lg p-1.5 text-red-700 hover:bg-red-50"
+                            className="rounded-lg p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>

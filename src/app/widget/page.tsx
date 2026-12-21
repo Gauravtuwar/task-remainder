@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Flame, Gem } from "lucide-react";
 import { useSeasona } from "@/components/SeasonaProvider";
@@ -30,20 +30,37 @@ export default function SmartWidgetPage() {
   const { language, locale, t } = useSeasona();
   const [data, setData] = useState<WidgetSummary | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const loadWidget = useCallback(async () => {
+    setLoadFailed(false);
+    try {
+      const res = await fetch("/api/widget", { cache: "no-store" });
+      if (res.status === 401) {
+        setUnauthenticated(true);
+        return;
+      }
+      if (res.ok) {
+        setData((await res.json()) as WidgetSummary);
+      } else {
+        setLoadFailed(true);
+      }
+    } catch {
+      setLoadFailed(true);
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/widget", { cache: "no-store" })
-      .then(async (res) => {
-        if (res.status === 401) {
-          setUnauthenticated(true);
-          return;
-        }
-        if (res.ok) {
-          setData((await res.json()) as WidgetSummary);
-        }
-      })
-      .catch(() => undefined);
-  }, []);
+    const timer = setTimeout(() => {
+      void loadWidget();
+    }, 0);
+    const onReconnect = () => void loadWidget();
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("tasker:reconnected", onReconnect);
+    };
+  }, [loadWidget]);
 
   if (unauthenticated) {
     return (
@@ -52,7 +69,7 @@ export default function SmartWidgetPage() {
           className="w-full rounded-3xl border p-6 text-center shadow-lg"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <p className="text-base font-extrabold">{t("widget.title")}</p>
+          <h1 className="text-base font-extrabold">{t("widget.title")}</h1>
           <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
             {t("widget.signInPrompt")}
           </p>
@@ -75,9 +92,11 @@ export default function SmartWidgetPage() {
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
       >
         <div className="flex items-center justify-between">
-          <Link href="/dashboard" className="text-sm font-extrabold tracking-tight hover:underline">
-            {t("common.appName")}
-          </Link>
+          <h1 className="text-sm font-extrabold tracking-tight">
+            <Link href="/dashboard" className="hover:underline">
+              {t("common.appName")}
+            </Link>
+          </h1>
           <Link
             href="/today"
             className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
@@ -88,7 +107,19 @@ export default function SmartWidgetPage() {
           </Link>
         </div>
 
-        {!data ? (
+        {loadFailed ? (
+          <div className="mt-4 rounded-2xl border p-4 text-center text-xs" style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}>
+            <p style={{ color: "var(--text-secondary)" }}>{t("common.loadErrorToast")}</p>
+            <button
+              type="button"
+              onClick={() => void loadWidget()}
+              className="mt-2.5 inline-flex min-h-[36px] items-center rounded-xl px-4 font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        ) : !data ? (
           <div className="mt-4 h-36 animate-pulse rounded-2xl" style={{ backgroundColor: "var(--bg-surface-soft)" }} />
         ) : (
           <div className="mt-4 space-y-4">

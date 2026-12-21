@@ -17,8 +17,9 @@ export function SocialLeaderboardSection() {
   const [joinCode, setJoinCode] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
 
-  const loadGroups = useCallback(async () => {
+  const loadGroups = useCallback(async (preserveSelection = true) => {
     try {
       const res = await fetch("/api/social/groups", { cache: "no-store" });
       if (res.ok) {
@@ -28,14 +29,14 @@ export function SocialLeaderboardSection() {
         };
         setReferralCode(d.referralCode || "");
         setGroups(d.groups || []);
-        if (d.groups?.length > 0 && !selectedGroupId) {
-          setSelectedGroupId(d.groups[0].id);
+        if (d.groups?.length > 0) {
+          setSelectedGroupId((prev) => (preserveSelection && prev ? prev : d.groups[0].id));
         }
       }
     } finally {
       setLoading(false);
     }
-  }, [selectedGroupId]);
+  }, []);
 
   const loadLeaderboard = useCallback(async (groupId: string, p: "daily" | "weekly" | "monthly") => {
     if (!groupId) return;
@@ -57,8 +58,8 @@ export function SocialLeaderboardSection() {
         if (!active || !d) return;
         setReferralCode(d.referralCode || "");
         setGroups(d.groups || []);
-        if (d.groups?.length > 0 && !selectedGroupId) {
-          setSelectedGroupId(d.groups[0].id);
+        if (d.groups?.length > 0) {
+          setSelectedGroupId((prev) => prev || d.groups[0].id);
         }
       })
       .finally(() => {
@@ -67,7 +68,7 @@ export function SocialLeaderboardSection() {
     return () => {
       active = false;
     };
-  }, [selectedGroupId]);
+  }, []);
 
   useEffect(() => {
     if (!selectedGroupId) return;
@@ -95,13 +96,17 @@ export function SocialLeaderboardSection() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newGroupName.trim() }),
       });
-      const d = (await res.json()) as { group?: FriendGroupRecord; message?: string; error?: string };
+      const d = (await res.json().catch(() => ({}))) as {
+        group?: FriendGroupRecord;
+        message?: string;
+        error?: string;
+      };
       if (!res.ok) {
-        showToast(d.error || "Could not create group.");
+        showToast(d.error || t("social.createErrorToast"));
         return;
       }
       setNewGroupName("");
-      showToast(d.message || "Group created.");
+      showToast(d.message || t("social.groupCreatedToast"));
       if (d.group) setSelectedGroupId(d.group.id);
       await loadGroups();
     } finally {
@@ -119,13 +124,17 @@ export function SocialLeaderboardSection() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "join", code: joinCode.trim() }),
       });
-      const d = (await res.json()) as { group?: FriendGroupRecord; message?: string; error?: string };
+      const d = (await res.json().catch(() => ({}))) as {
+        group?: FriendGroupRecord;
+        message?: string;
+        error?: string;
+      };
       if (!res.ok) {
-        showToast(d.error || "Invalid invite code.");
+        showToast(d.error || t("social.invalidCodeToast"));
         return;
       }
       setJoinCode("");
-      showToast(d.message || "Joined group.");
+      showToast(d.message || t("social.groupJoinedToast"));
       if (d.group) setSelectedGroupId(d.group.id);
       await loadGroups();
     } finally {
@@ -136,27 +145,38 @@ export function SocialLeaderboardSection() {
   const selectedGroup = groups.find((g) => g.id === selectedGroupId) || null;
 
   const togglePrivacy = async () => {
-    if (!selectedGroup) return;
-    const res = await fetch(`/api/social/groups/${encodeURIComponent(selectedGroup.id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ shareStats: !selectedGroup.myShareStats }),
-    });
-      if (res.ok) {
-        showToast(
-          !selectedGroup.myShareStats
-            ? t("social.scoresVisible")
-            : t("social.scoresPrivate"),
-        );
-        await loadGroups();
-        await loadLeaderboard(selectedGroup.id, period);
+    if (!selectedGroup || privacyBusy) return;
+    setPrivacyBusy(true);
+    try {
+      const res = await fetch(`/api/social/groups/${encodeURIComponent(selectedGroup.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shareStats: !selectedGroup.myShareStats }),
+      });
+      if (!res.ok) {
+        showToast(t("social.privacyErrorToast"));
+        return;
       }
-    };
+      showToast(
+        !selectedGroup.myShareStats
+          ? t("social.scoresVisible")
+          : t("social.scoresPrivate"),
+      );
+      await loadGroups();
+      await loadLeaderboard(selectedGroup.id, period);
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
 
-    const copyText = (val: string, label: string) => {
-      navigator.clipboard?.writeText(val);
+  const copyText = async (val: string, label: string) => {
+    try {
+      await navigator.clipboard?.writeText(val);
       showToast(t("common.copied", { label }));
-    };
+    } catch {
+      showToast(t("common.loadErrorToast"));
+    }
+  };
 
     return (
       <div className="space-y-6">

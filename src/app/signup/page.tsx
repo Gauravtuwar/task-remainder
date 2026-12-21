@@ -9,7 +9,7 @@ import { SeasonBadge } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { readResponseJson } from "@/lib/http";
 
-function getPasswordStrength(pw: string): { score: number; label: string; color: string } {
+function getPasswordStrength(pw: string): { score: number; labelKey: "auth.pwWeak" | "auth.pwGood" | "auth.pwStrong"; color: string } {
   let score = 0;
   if (pw.length >= 8) score += 1;
   if (/[A-Z]/.test(pw)) score += 1;
@@ -17,9 +17,9 @@ function getPasswordStrength(pw: string): { score: number; label: string; color:
   if (/\d/.test(pw)) score += 1;
   if (/[\W_]/.test(pw)) score += 1;
 
-  if (score <= 2) return { score, label: "Weak", color: "#dc2626" };
-  if (score <= 4) return { score, label: "Good", color: "#d97706" };
-  return { score, label: "Strong", color: "#15803d" };
+  if (score <= 2) return { score, labelKey: "auth.pwWeak", color: "#dc2626" };
+  if (score <= 4) return { score, labelKey: "auth.pwGood", color: "#d97706" };
+  return { score, labelKey: "auth.pwStrong", color: "#15803d" };
 }
 
 function SignupFormInner() {
@@ -278,7 +278,7 @@ function SignupFormInner() {
                     <button
                       type="button"
                       aria-pressed={showPassword}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-label={showPassword ? t("auth.hidePasswordAria") : t("auth.showPasswordAria")}
                       onClick={() => setShowPassword((s) => !s)}
                       className="absolute inset-y-0 right-1.5 my-auto flex h-10 w-10 items-center justify-center rounded-lg hover:opacity-80"
                     >
@@ -289,8 +289,8 @@ function SignupFormInner() {
                   {password.length > 0 && (
                     <div className="mt-2">
                       <div className="flex items-center justify-between text-xs font-semibold">
-                        <span>Password strength</span>
-                        <span style={{ color: strength.color }}>{strength.label}</span>
+                        <span>{t("auth.passwordStrength")}</span>
+                        <span style={{ color: strength.color }}>{t(strength.labelKey)}</span>
                       </div>
                       <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                         <div

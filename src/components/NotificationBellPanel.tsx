@@ -117,7 +117,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
       {open && (
         <div
           role="region"
-          aria-label="Notification panel"
+          aria-label={t("notifications.panelAria")}
           className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-2xl border shadow-xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-[390px]"
           style={{
             backgroundColor: "var(--bg-surface)",
@@ -186,7 +186,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
                         className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium underline"
                         style={{ color: "var(--accent)" }}
                       >
-                        Read
+                        {t("notifications.readShort")}
                       </button>
                     )}
                   </div>
@@ -203,7 +203,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
                         }}
                       >
                         <Check className="h-3 w-3" aria-hidden="true" />
-                        Complete Now
+                        {t("notifications.completeNow")}
                       </button>
                       <button
                         type="button"
@@ -228,7 +228,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
                         className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium"
                         style={{ borderColor: "var(--border-subtle)" }}
                       >
-                        Tomorrow
+                        {t("common.tomorrow")}
                       </button>
                       <button
                         type="button"
@@ -248,7 +248,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
                         style={{ borderColor: "var(--border-subtle)" }}
                       >
                         <CalendarClock className="h-3 w-3" aria-hidden="true" />
-                        Reschedule
+                        {t("tasks.reschedule")}
                       </button>
                       <button
                         type="button"
@@ -257,7 +257,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
                         style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
                       >
                         <SkipForward className="h-3 w-3" aria-hidden="true" />
-                        Skip
+                        {t("tasks.skip")}
                       </button>
                     </div>
                   )}
@@ -276,7 +276,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
               className="text-xs font-semibold hover:underline"
               style={{ color: "var(--accent)" }}
             >
-              View full notification history &rarr;
+              {t("notifications.viewFullHistory")}
             </Link>
           </div>
         </div>

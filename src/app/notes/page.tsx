@@ -18,36 +18,57 @@ export default function NotesPage() {
   const today = getTodayDateString(tz);
 
   const [notes, setNotes] = useState<DailyNoteRecord[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [mood, setMood] = useState("calm");
   const [noteDate, setNoteDate] = useState(today);
   const [saving, setSaving] = useState(false);
+  const [busyIds, setBusyIds] = useState<string[]>([]);
 
-  const loadNotes = useCallback(async () => {
-    const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
-    const res = await fetch(`/api/notes${q}`, { cache: "no-store" });
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (res.ok) {
+  const loadNotes = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+      const res = await fetch(`/api/notes${q}`, { cache: "no-store", signal });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        showToast(t("common.loadErrorToast"));
+        return;
+      }
       const d = (await res.json()) as { notes: DailyNoteRecord[] };
       setNotes(d.notes || []);
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      showToast(t("common.loadErrorToast"));
+    } finally {
+      setLoading(false);
     }
-  }, [search, router]);
+  }, [search, router, showToast, t]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      void loadNotes();
-    }, 0);
-    return () => clearTimeout(t);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void loadNotes(controller.signal);
+    }, search.trim() ? 250 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadNotes, search]);
+
+  useEffect(() => {
+    const onReconnect = () => void loadNotes();
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => window.removeEventListener("tasker:reconnected", onReconnect);
   }, [loadNotes]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !content.trim()) return;
+    if (saving || !title.trim() || !content.trim()) return;
     setSaving(true);
     try {
       const res = await fetch("/api/notes", {
@@ -59,7 +80,10 @@ export default function NotesPage() {
         setTitle("");
         setContent("");
         showToast(t("notes.savedToast"));
-        loadNotes();
+        await loadNotes();
+      } else {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(d.error || t("notes.saveErrorToast"));
       }
     } finally {
       setSaving(false);
@@ -67,18 +91,38 @@ export default function NotesPage() {
   };
 
   const togglePin = async (note: DailyNoteRecord) => {
-    await fetch(`/api/notes/${encodeURIComponent(note.id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isPinned: !note.isPinned }),
-    });
-    loadNotes();
+    if (busyIds.includes(note.id)) return;
+    setBusyIds((prev) => [...prev, note.id]);
+    try {
+      const res = await fetch(`/api/notes/${encodeURIComponent(note.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPinned: !note.isPinned }),
+      });
+      if (res.ok) {
+        await loadNotes();
+      } else {
+        showToast(t("notes.pinErrorToast"));
+      }
+    } finally {
+      setBusyIds((prev) => prev.filter((item) => item !== note.id));
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
-    showToast(t("notes.deletedToast"));
-    loadNotes();
+    if (busyIds.includes(id)) return;
+    setBusyIds((prev) => [...prev, id]);
+    try {
+      const res = await fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (res.ok) {
+        setNotes((prev) => prev.filter((item) => item.id !== id));
+        showToast(t("notes.deletedToast"));
+      } else {
+        showToast(t("notes.deleteErrorToast"));
+      }
+    } finally {
+      setBusyIds((prev) => prev.filter((item) => item !== id));
+    }
   };
 
   return (
@@ -192,7 +236,17 @@ export default function NotesPage() {
           </button>
         </form>
 
-        {notes.length === 0 ? (
+        {loading ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-36 animate-pulse rounded-2xl border"
+                style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+              />
+            ))}
+          </div>
+        ) : notes.length === 0 ? (
           <div
             className="rounded-2xl border p-10 text-center"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
@@ -220,18 +274,20 @@ export default function NotesPage() {
                     <div className="flex gap-1">
                       <button
                         type="button"
+                        disabled={busyIds.includes(n.id)}
                         onClick={() => togglePin(n)}
                         aria-label={n.isPinned ? t("notes.unpinNoteAria") : t("notes.pinNoteAria")}
-                        className="rounded-lg p-1.5 hover:opacity-80"
+                        className="rounded-lg p-1.5 hover:opacity-80 disabled:opacity-50"
                         style={{ color: n.isPinned ? "var(--accent)" : "var(--text-muted)" }}
                       >
                         <Pin className="h-4 w-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        disabled={busyIds.includes(n.id)}
                         onClick={() => handleDelete(n.id)}
                         aria-label={`${t("common.delete")} ${n.title}`}
-                        className="rounded-lg p-1.5 text-red-700 hover:bg-red-50"
+                        className="rounded-lg p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>

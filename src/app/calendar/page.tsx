@@ -104,7 +104,12 @@ function CalendarPageInner() {
     const t = setTimeout(() => {
       void loadData();
     }, 0);
-    return () => clearTimeout(t);
+    const onReconnect = () => void loadData();
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("tasker:reconnected", onReconnect);
+    };
   }, [loadData]);
 
   const tasksByDate = useMemo(() => {
@@ -132,6 +137,9 @@ function CalendarPageInner() {
       showToast(t("tasks.rescheduledToast", { title: task.title, date: formatReadableDate(targetDate, locale) }));
       loadData();
       refreshNotifications();
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      showToast(err.error || t("tasks.updateErrorToast"));
     }
   };
 

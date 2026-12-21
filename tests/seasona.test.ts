@@ -48,12 +48,14 @@ import {
   consumeOAuthStateRecord,
   createAuthToken,
   createNote,
+  createRoutine,
   createOAuthStateRecord,
   createSessionRecord,
   createTaskWithRecurrence,
   createUserAccount,
   deleteSessionByToken,
   deleteTaskById,
+  deleteRoutine,
   deleteUserAccount,
   evaluateUserStreak,
   findOrCreateGoogleUser,
@@ -63,6 +65,8 @@ import {
   getTaskById,
   inspectSessionByToken,
   listNotifications,
+  listNotes,
+  listRoutines,
   listStreakFines,
   listTaskHistory,
   listTasks,
@@ -77,6 +81,7 @@ import {
   revokeUserSessionById,
   SESSION_ABSOLUTE_MAX_MS,
   SESSION_INACTIVITY_MAX_MS,
+  toggleRoutineCompletedToday,
   TaskVerificationError,
   unfreezeUserStreakWithFine,
   updatePreferences,
@@ -2369,5 +2374,91 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     } finally {
       console.warn = origWarn;
     }
+  });
+
+  it("verifies i18n dictionary key parity, SQL-escaped note search, and routine isolation", async () => {
+    const { en } = await import("../src/lib/i18n/en");
+    const { hi } = await import("../src/lib/i18n/hi");
+    const { mr } = await import("../src/lib/i18n/mr");
+
+    const flattenKeys = (obj: Record<string, unknown>, prefix = ""): Record<string, string> => {
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(obj)) {
+        const key = prefix ? `${prefix}.${k}` : k;
+        if (v && typeof v === "object") {
+          Object.assign(out, flattenKeys(v as Record<string, unknown>, key));
+        } else {
+          out[key] = String(v ?? "");
+        }
+      }
+      return out;
+    };
+
+    const enFlat = flattenKeys(en);
+    const hiFlat = flattenKeys(hi);
+    const mrFlat = flattenKeys(mr);
+    expect(Object.keys(hiFlat).sort()).toEqual(Object.keys(enFlat).sort());
+    expect(Object.keys(mrFlat).sort()).toEqual(Object.keys(enFlat).sort());
+
+    const extractPlaceholders = (s: string) =>
+      [...s.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort();
+    for (const [k, enVal] of Object.entries(enFlat)) {
+      expect(hiFlat[k].trim().length, `hi missing non-empty value for ${k}`).toBeGreaterThan(0);
+      expect(mrFlat[k].trim().length, `mr missing non-empty value for ${k}`).toBeGreaterThan(0);
+      expect(extractPlaceholders(hiFlat[k]), `hi placeholder mismatch at ${k}`).toEqual(
+        extractPlaceholders(enVal),
+      );
+      expect(extractPlaceholders(mrFlat[k]), `mr placeholder mismatch at ${k}`).toEqual(
+        extractPlaceholders(enVal),
+      );
+    }
+
+    const owner = await createUserAccount({
+      email: "mission.notes.owner@tasker.test",
+      fullName: "Notes Owner",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+    const other = await createUserAccount({
+      email: "mission.notes.other@tasker.test",
+      fullName: "Notes Other",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    await createNote(owner.id, {
+      noteDate: "2026-12-21",
+      title: "Budget 100% Complete",
+      content: "Review Q4 numbers",
+      mood: "focused",
+    });
+    await createNote(owner.id, {
+      noteDate: "2026-12-21",
+      title: "Grocery List",
+      content: "Apples and oats",
+      mood: "calm",
+    });
+
+    const pctMatches = await listNotes(owner.id, "%");
+    expect(pctMatches).toHaveLength(1);
+    expect(pctMatches[0].title).toBe("Budget 100% Complete");
+    expect(await listNotes(other.id, "Budget")).toHaveLength(0);
+
+    const routine = await createRoutine(owner.id, {
+      period: "morning",
+      title: "Morning Meditation",
+      timeSlot: "07:00",
+      durationMinutes: 15,
+    });
+    expect(await listRoutines(other.id)).toHaveLength(0);
+    expect(await toggleRoutineCompletedToday(other.id, routine.id, "2026-12-21")).toBeNull();
+    const toggledOnce = await toggleRoutineCompletedToday(owner.id, routine.id, "2026-12-21");
+    expect(toggledOnce?.lastCompletedDate).toBe("2026-12-21");
+    const toggledTwice = await toggleRoutineCompletedToday(owner.id, routine.id, "2026-12-21");
+    expect(toggledTwice?.lastCompletedDate).toBeNull();
+    expect(await deleteRoutine(other.id, routine.id)).toBe(false);
+    expect(await deleteRoutine(owner.id, routine.id)).toBe(true);
   });
 });

@@ -85,21 +85,32 @@ export default function NotificationsPage() {
     }
   };
 
+  const [actionBusy, setActionBusy] = useState(false);
+
   const handleTaskAction = async (
     taskId: string,
     action: "complete" | "snooze_5" | "snooze_15" | "snooze_30" | "tomorrow" | "skip",
     notificationId?: string,
   ) => {
-    const q = notificationId ? `?notificationId=${encodeURIComponent(notificationId)}` : "";
-    const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/action${q}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    if (res.ok) {
-      showToast(t("notifications.updatedReminderToast"));
-      await refreshNotifications();
-      await loadFull();
+    if (actionBusy) return;
+    setActionBusy(true);
+    try {
+      const q = notificationId ? `?notificationId=${encodeURIComponent(notificationId)}` : "";
+      const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/action${q}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.ok) {
+        showToast(t("notifications.updatedReminderToast"));
+        await refreshNotifications();
+        await loadFull();
+      } else {
+        showToast(d.error || t("notifications.updateErrorToast"));
+      }
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -206,7 +217,7 @@ export default function NotificationsPage() {
                           className="rounded-lg px-2.5 py-1 text-xs font-semibold underline"
                           style={{ color: "var(--accent)" }}
                         >
-                          Mark read
+                          {t("notifications.markRead")}
                         </button>
                       )}
                     </div>
@@ -220,7 +231,7 @@ export default function NotificationsPage() {
                           style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                         >
                           <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          Complete Now
+                          {t("notifications.completeNow")}
                         </button>
                         <button
                           type="button"
@@ -253,7 +264,7 @@ export default function NotificationsPage() {
                           className="min-h-[36px] rounded-xl border px-2.5 py-1.5 text-xs font-medium"
                           style={{ borderColor: "var(--border-subtle)" }}
                         >
-                          Tomorrow
+                          {t("common.tomorrow")}
                         </button>
                         <button
                           type="button"
@@ -273,7 +284,7 @@ export default function NotificationsPage() {
                           style={{ borderColor: "var(--border-subtle)" }}
                         >
                           <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                          Reschedule
+                          {t("tasks.reschedule")}
                         </button>
                         <button
                           type="button"
@@ -282,7 +293,7 @@ export default function NotificationsPage() {
                           style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
                         >
                           <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                          Skip
+                          {t("tasks.skip")}
                         </button>
                       </div>
                     )}
@@ -342,29 +353,33 @@ export default function NotificationsPage() {
                     >
                       <p className="font-bold text-red-900">{m.title}</p>
                       <p className="mt-0.5 text-red-700">
-                        Was scheduled {m.scheduledDate} {m.startTime || ""}
+                        {t("notifications.wasScheduled", {
+                          date: `${formatLocalizedDate(language, m.scheduledDate, { dateStyle: "medium" })} ${m.startTime || ""}`.trim(),
+                        })}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <button
                           type="button"
+                          disabled={actionBusy}
                           onClick={() => handleTaskAction(m.id, "complete")}
-                          className="rounded-lg bg-red-700 px-2.5 py-1 font-semibold text-white"
+                          className="rounded-lg bg-red-700 px-2.5 py-1 font-semibold text-white disabled:opacity-60"
                         >
-                          Complete Now
+                          {t("notifications.completeNow")}
                         </button>
                         <button
                           type="button"
+                          disabled={actionBusy}
                           onClick={() => handleTaskAction(m.id, "tomorrow")}
-                          className="rounded-lg border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-900"
+                          className="rounded-lg border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-900 disabled:opacity-60"
                         >
-                          Tomorrow
+                          {t("common.tomorrow")}
                         </button>
                         <button
                           type="button"
                           onClick={() => setRescheduleTarget({ task: m })}
                           className="rounded-lg border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-900"
                         >
-                          Reschedule
+                          {t("tasks.reschedule")}
                         </button>
                       </div>
                     </li>

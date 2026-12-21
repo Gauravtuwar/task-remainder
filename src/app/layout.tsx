@@ -92,9 +92,15 @@ export default async function RootLayout({
           user?.profile.timezone || "Asia/Kolkata",
         );
 
+  const initialLang =
+    user?.preferences.language === "hi" || user?.preferences.language === "mr"
+      ? user.preferences.language
+      : "en";
+
   return (
     <html
-      lang="en"
+      lang={initialLang}
+      suppressHydrationWarning
       data-season={initialSeason}
       data-easy-mode={user?.preferences.easyMode ? "true" : "false"}
       data-contrast={user?.preferences.highContrast ? "high" : "normal"}
@@ -105,7 +111,7 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col">
         <a
           href="#main-content"
-          className="visually-hidden fixed top-3 left-3 z-[100] rounded-lg px-4 py-2 text-sm font-semibold shadow-lg"
+          className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-xl focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:shadow-lg"
           style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
         >
           Skip to main content

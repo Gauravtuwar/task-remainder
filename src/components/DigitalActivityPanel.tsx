@@ -185,6 +185,9 @@ function DigitalActivityPanelInner({
         pendingDeltaRef.current = 0;
         showToast(t("activity.startedToast"));
         void loadSessions();
+      } else {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(d.error || t("activity.startErrorToast"));
       }
     } finally {
       setBusy(false);
@@ -224,7 +227,7 @@ function DigitalActivityPanelInner({
         error?: string;
       };
       if (!res.ok) {
-        showToast(d.error || "Could not update activity session.");
+        showToast(d.error || t("activity.updateErrorToast"));
         return;
       }
       if (action === "complete") {

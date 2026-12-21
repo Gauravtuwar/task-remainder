@@ -42,13 +42,15 @@ export default function InsightsPage() {
   const router = useRouter();
   const { language, t } = useSeasona();
   const [insights, setInsights] = useState<InsightsData | null>(null);
-  const [activeTab, setActiveTab] = useState<"overview" | "leaderboard" | "reports">(() => {
-    if (typeof window !== "undefined") {
-      const t = new URLSearchParams(window.location.search).get("tab");
-      if (t === "leaderboard" || t === "reports") return t;
+  const [activeTab, setActiveTab] = useState<"overview" | "leaderboard" | "reports">("overview");
+
+  useEffect(() => {
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (tabParam === "leaderboard" || tabParam === "reports") {
+      const timer = setTimeout(() => setActiveTab(tabParam), 0);
+      return () => clearTimeout(timer);
     }
-    return "overview";
-  });
+  }, []);
 
   useEffect(() => {
     fetch("/api/insights", { cache: "no-store" })

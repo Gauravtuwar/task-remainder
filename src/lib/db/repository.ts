@@ -2127,19 +2127,28 @@ export async function deleteRoutine(userId: string, routineId: string): Promise<
 }
 
 export async function listNotes(userId: string, search?: string): Promise<DailyNoteRecord[]> {
+  const q = search?.trim().toLowerCase();
+  if (!q) {
+    const rows = await dbAll<Record<string, unknown>>(
+      "SELECT * FROM daily_notes WHERE user_id = ? ORDER BY is_pinned DESC, note_date DESC, updated_at DESC LIMIT 250",
+      userId,
+    );
+    return rows.map(mapNote);
+  }
+  const escaped = q.replace(/[\\%_]/g, "\\$&");
+  const pattern = `%${escaped}%`;
   const rows = await dbAll<Record<string, unknown>>(
-    "SELECT * FROM daily_notes WHERE user_id = ? ORDER BY is_pinned DESC, note_date DESC, updated_at DESC",
+    `SELECT * FROM daily_notes
+     WHERE user_id = ?
+       AND (LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\' OR note_date LIKE ? ESCAPE '\\')
+     ORDER BY is_pinned DESC, note_date DESC, updated_at DESC
+     LIMIT 250`,
     userId,
+    pattern,
+    pattern,
+    pattern,
   );
-  const mapped = rows.map(mapNote);
-  if (!search) return mapped;
-  const q = search.toLowerCase();
-  return mapped.filter(
-    (n) =>
-      n.title.toLowerCase().includes(q) ||
-      n.content.toLowerCase().includes(q) ||
-      n.noteDate.includes(q),
-  );
+  return rows.map(mapNote);
 }
 
 export async function createNote(

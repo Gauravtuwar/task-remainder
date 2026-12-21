@@ -25,7 +25,19 @@ export default function ProfilePage() {
     }
   }, [user, router]);
 
-  if (!user) return null;
+  if (!user) {
+    return (
+      <AppShell>
+        <div className="space-y-6" aria-hidden="true">
+          <div className="flex items-center justify-between">
+            <div className="h-9 w-40 animate-pulse rounded-xl" style={{ backgroundColor: "var(--bg-surface-soft)" }} />
+            <div className="h-11 w-36 animate-pulse rounded-xl" style={{ backgroundColor: "var(--bg-surface-soft)" }} />
+          </div>
+          <div className="h-52 animate-pulse rounded-3xl border" style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }} />
+        </div>
+      </AppShell>
+    );
+  }
 
   const initials = user.profile.fullName
     .split(" ")

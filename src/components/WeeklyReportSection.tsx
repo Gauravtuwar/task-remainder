@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from "react";
 import { Mail, Send } from "lucide-react";
 import type { WeeklyProductivityReport } from "@/types/seasona";
+import { formatLocalizedNumber } from "@/lib/i18n";
 import { useSeasona } from "./SeasonaProvider";
 
 export function WeeklyReportSection() {
-  const { showToast, t } = useSeasona();
+  const { showToast, language, t } = useSeasona();
   const [report, setReport] = useState<WeeklyProductivityReport | null>(null);
   const [history, setHistory] = useState<WeeklyProductivityReport[]>([]);
   const [registeredEmail, setRegisteredEmail] = useState("");
@@ -37,11 +38,20 @@ export function WeeklyReportSection() {
   }, []);
 
   const handleSendNow = async () => {
+    if (sending) return;
     setSending(true);
     try {
       const res = await fetch("/api/reports/weekly", { method: "POST" });
-      const d = (await res.json()) as { message?: string; history?: WeeklyProductivityReport[] };
-      showToast(d.message || "Weekly report processed.");
+      const d = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        error?: string;
+        history?: WeeklyProductivityReport[];
+      };
+      if (!res.ok) {
+        showToast(d.error || d.message || t("weeklyReport.sendErrorToast"));
+        return;
+      }
+      showToast(d.message || t("weeklyReport.processedToast"));
       if (d.history) setHistory(d.history);
     } finally {
       setSending(false);
@@ -81,10 +91,22 @@ export function WeeklyReportSection() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Tasks Completed", value: `${report.tasksCompleted} (${report.weeklyProductivityPct}%)` },
-          { label: "Remaining Tasks", value: String(report.tasksRemaining) },
-          { label: "Gems Earned / Spent", value: `+${report.gemsEarned} / -${report.gemsSpent}` },
-          { label: "Streak (Current / Best)", value: `${report.currentStreak}d / ${report.longestStreak}d` },
+          {
+            label: t("weeklyReport.tasksCompletedLabel"),
+            value: `${formatLocalizedNumber(language, report.tasksCompleted)} (${formatLocalizedNumber(language, report.weeklyProductivityPct)}%)`,
+          },
+          {
+            label: t("weeklyReport.remainingTasksLabel"),
+            value: formatLocalizedNumber(language, report.tasksRemaining),
+          },
+          {
+            label: t("weeklyReport.gemsEarnedSpentLabel"),
+            value: `+${formatLocalizedNumber(language, report.gemsEarned)} / -${formatLocalizedNumber(language, report.gemsSpent)}`,
+          },
+          {
+            label: t("weeklyReport.streakCurrentBestLabel"),
+            value: `${formatLocalizedNumber(language, report.currentStreak)} / ${formatLocalizedNumber(language, report.longestStreak)}`,
+          },
         ].map((item) => (
           <div
             key={item.label}
@@ -104,7 +126,10 @@ export function WeeklyReportSection() {
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
       >
         <h3 className="text-base font-bold">
-          Habits &amp; Suggestions ({report.habitsCompleted} completions · {report.habitConsistencyPct}% consistency)
+          {t("weeklyReport.habitsSummary", {
+            completed: formatLocalizedNumber(language, report.habitsCompleted),
+            pct: formatLocalizedNumber(language, report.habitConsistencyPct),
+          })}
         </h3>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm" style={{ color: "var(--text-secondary)" }}>
           {report.suggestions.map((s, i) => (
@@ -118,7 +143,7 @@ export function WeeklyReportSection() {
           className="rounded-2xl border p-5"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <h3 className="text-sm font-bold">Sent Report Log</h3>
+          <h3 className="text-sm font-bold">{t("weeklyReport.sentReportLog")}</h3>
           <ul className="mt-2.5 space-y-2 text-xs">
             {history.map((h) => (
               <li
