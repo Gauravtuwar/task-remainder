@@ -33,8 +33,16 @@ export async function POST(request: Request) {
   }
 
   const { email, password, rememberMe } = parsed.data;
+  const normalizedEmail = email.trim().toLowerCase();
+  const acctLimit = await checkRateLimitPersistent(`login:email:${normalizedEmail}`, 25, 15 * 60_000);
+  if (!acctLimit.allowed) {
+    return jsonError(
+      `Too many login attempts for this account. Please wait ${acctLimit.retryAfterSeconds} seconds.`,
+      429,
+    );
+  }
   try {
-    const user = await findUserByEmail(email);
+    const user = await findUserByEmail(normalizedEmail);
 
     if (!user || !user.passwordHash) {
       return jsonError(

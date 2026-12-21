@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { upsertGoogleCalendarIntegration } from "@/lib/db/repository";
 import {
   exchangeGoogleCalendarCode,
   isGoogleCalendarConfigured,
 } from "@/lib/google-calendar";
-import { getAppOrigin } from "@/lib/security";
+import { getAppOrigin, verifySignedCalendarState } from "@/lib/security";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -26,8 +27,9 @@ export async function GET(request: Request) {
   const stored = cookieStore.get("seasona_gcal_state")?.value;
   cookieStore.delete("seasona_gcal_state");
 
-  const [userId, expectedState] = (stored || "").split(":");
-  if (!userId || !expectedState || expectedState !== state) {
+  const userId = verifySignedCalendarState(stored, state);
+  const currentUser = await getCurrentUser({ touchActivity: false });
+  if (!userId || (currentUser && currentUser.id !== userId)) {
     return NextResponse.redirect(
       `${origin}/calendar?integrationError=${encodeURIComponent("Invalid OAuth state.")}`,
     );

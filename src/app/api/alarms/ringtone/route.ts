@@ -5,6 +5,7 @@ import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
 import {
   ALLOWED_RINGTONE_EXTS,
   getContentTypeForExtension,
+  isValidUploadedFileContent,
   MAX_ATTACHMENT_BYTES,
   saveUserAttachment,
   StorageConfigError,
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (!isValidUploadedFileContent(ext, bytes)) {
+    return jsonError("The uploaded file contents do not match a supported audio format.", 400);
+  }
   const storedName = `ringtone-${crypto.randomUUID()}${ext}`;
   const canonicalType = getContentTypeForExtension(ext);
 

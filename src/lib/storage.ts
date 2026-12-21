@@ -102,6 +102,68 @@ export function getContentTypeForExtension(ext: string): string {
   return EXT_CONTENT_TYPE_MAP[ext.toLowerCase()] || "application/octet-stream";
 }
 
+export function isValidUploadedFileContent(ext: string, buffer: Buffer): boolean {
+  if (buffer.byteLength === 0 || buffer.byteLength > MAX_ATTACHMENT_BYTES) {
+    return false;
+  }
+  const lower = ext.toLowerCase();
+  if (lower === ".png") {
+    return (
+      buffer.byteLength >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (lower === ".jpg" || lower === ".jpeg") {
+    return buffer.byteLength >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (lower === ".webp") {
+    return (
+      buffer.byteLength >= 12 &&
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  if (lower === ".pdf") {
+    return buffer.byteLength >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+  }
+  if (lower === ".txt" || lower === ".md") {
+    // Reject binary payloads containing NUL bytes
+    return !buffer.includes(0x00);
+  }
+  if (lower === ".wav") {
+    return (
+      buffer.byteLength >= 12 &&
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WAVE"
+    );
+  }
+  if (lower === ".ogg") {
+    return buffer.byteLength >= 4 && buffer.subarray(0, 4).toString("ascii") === "OggS";
+  }
+  if (lower === ".m4a") {
+    return buffer.byteLength >= 8 && buffer.subarray(4, 8).toString("ascii") === "ftyp";
+  }
+  if (lower === ".mp3") {
+    const id3 = buffer.byteLength >= 3 && buffer.subarray(0, 3).toString("ascii") === "ID3";
+    const mpegSync = buffer.byteLength >= 2 && buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0;
+    return id3 || mpegSync;
+  }
+  if (lower === ".aac") {
+    const adts = buffer.byteLength >= 2 && buffer[0] === 0xff && (buffer[1] & 0xf0) === 0xf0;
+    const adif = buffer.byteLength >= 4 && buffer.subarray(0, 4).toString("ascii") === "ADIF";
+    const mp4 = buffer.byteLength >= 8 && buffer.subarray(4, 8).toString("ascii") === "ftyp";
+    return adts || adif || mp4;
+  }
+  return false;
+}
+
 function getLocalUploadDir(userId: string): string {
   if (isHostedServerless()) {
     // Ephemeral /tmp storage must NEVER be used in hosted serverless production
@@ -175,14 +237,9 @@ export async function readUserAttachment(params: {
       .download(objectPath);
     if (!error && data) {
       const arrayBuf = await data.arrayBuffer();
-      const mime = ALLOWED_RINGTONE_EXTS.has(ext)
-        ? canonicalContentType
-        : data.type && data.type !== "application/octet-stream"
-          ? data.type
-          : canonicalContentType;
       return {
         buffer: Buffer.from(arrayBuf),
-        contentType: mime,
+        contentType: canonicalContentType,
         safeName,
       };
     }

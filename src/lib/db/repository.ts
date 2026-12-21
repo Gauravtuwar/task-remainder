@@ -412,12 +412,30 @@ export async function findOrCreateGoogleUser(params: {
   const existing = byProviderRow ? mapUser(byProviderRow) : await findUserByEmail(params.email);
 
   if (existing) {
-    await dbRun(
-      `UPDATE users SET email_verified = TRUE, provider_account_id = COALESCE(provider_account_id, ?), updated_at = ? WHERE id = ?`,
-      params.googleId,
-      nowIso(),
-      existing.id,
-    );
+    if (!existing.emailVerified && existing.authProvider !== "google") {
+      // Prevent pre-hijacking: an unverified email/password signup must NEVER retain its password after Google OAuth verifies ownership
+      await dbRun(
+        `UPDATE users
+         SET email_verified = TRUE,
+             password_hash = NULL,
+             auth_provider = 'google',
+             provider_account_id = ?,
+             updated_at = ?
+         WHERE id = ?`,
+        params.googleId,
+        nowIso(),
+        existing.id,
+      );
+      await dbRun("DELETE FROM sessions WHERE user_id = ?", existing.id);
+      await dbRun("DELETE FROM auth_tokens WHERE user_id = ?", existing.id);
+    } else {
+      await dbRun(
+        `UPDATE users SET email_verified = TRUE, provider_account_id = COALESCE(provider_account_id, ?), updated_at = ? WHERE id = ?`,
+        params.googleId,
+        nowIso(),
+        existing.id,
+      );
+    }
     if (params.avatarUrl) {
       await dbRun(
         `UPDATE profiles SET avatar_url = ?, updated_at = ? WHERE user_id = ?`,
@@ -840,6 +858,21 @@ export async function deleteSessionByToken(rawToken: string): Promise<void> {
 
 export async function revokeAllUserSessions(userId: string): Promise<void> {
   await dbRun("DELETE FROM sessions WHERE user_id = ?", userId);
+}
+
+export async function revokeOtherUserSessions(
+  userId: string,
+  keepRawToken?: string,
+): Promise<void> {
+  if (!keepRawToken) {
+    await revokeAllUserSessions(userId);
+    return;
+  }
+  await dbRun(
+    "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+    userId,
+    hashToken(keepRawToken),
+  );
 }
 
 export async function createAuthToken(

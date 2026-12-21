@@ -174,7 +174,7 @@ export async function GET(request: Request) {
         );
       }
 
-      if (profileJson.email_verified === false) {
+      if (profileJson.email_verified !== true) {
         return redirectWithCleanup(
           `${origin}/${authPage}?error=${encodeURIComponent("Please verify your email address with Google before signing in.")}`,
         );

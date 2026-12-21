@@ -124,9 +124,13 @@ export async function checkRateLimitPersistent(
 }
 
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
+  const vercelIp = request.headers.get("x-vercel-forwarded-for");
+  if (vercelIp) return vercelIp.split(",")[0].trim().slice(0, 64);
+  const cfIp = request.headers.get("cf-connecting-ip");
+  if (cfIp) return cfIp.trim().slice(0, 64);
   const realIp = request.headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
+  if (realIp) return realIp.trim().slice(0, 64);
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim().slice(0, 64);
   return "127.0.0.1";
 }

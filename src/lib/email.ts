@@ -225,7 +225,15 @@ export async function sendTransactionalEmail(params: {
     isPlaceholderValue(user) ||
     isPlaceholderValue(pass)
   ) {
-    if (params.requireSmtp) {
+    const appUrl = cleanEnv(process.env.NEXT_PUBLIC_APP_URL);
+    const isLocalUrl =
+      appUrl.includes("localhost") || appUrl.includes("127.0.0.1");
+    const isHostedProduction =
+      process.env.VERCEL === "1" ||
+      process.env.VERCEL_ENV === "production" ||
+      (process.env.NODE_ENV === "production" && !isLocalUrl && !process.env.VITEST);
+
+    if (params.requireSmtp || isHostedProduction) {
       throw new Error("SMTP email delivery is not configured.");
     }
     console.info(

@@ -57,8 +57,8 @@ export async function GET(request: Request) {
               ? {
                   databaseDiagnostics: {
                     ...getPostgresDiagnosticMetadata(),
-                    pgErrorCode: pgErrorCode ?? null,
-                    pgErrorMessage: pgErrorMessage ?? null,
+                    pgErrorCode: user ? (pgErrorCode ?? null) : null,
+                    pgErrorMessage: user ? (pgErrorMessage ?? null) : null,
                   },
                 }
               : {}),

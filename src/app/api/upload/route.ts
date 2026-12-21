@@ -5,6 +5,7 @@ import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
 import {
   ALLOWED_ATTACHMENT_EXTS,
   getContentTypeForExtension,
+  isValidUploadedFileContent,
   MAX_ATTACHMENT_BYTES,
   saveUserAttachment,
   StorageConfigError,
@@ -21,8 +22,8 @@ export async function POST(request: Request) {
     return jsonError("Please attach a valid file.", 400);
   }
 
-  if (file.size > MAX_ATTACHMENT_BYTES) {
-    return jsonError("Attachments must be 5 MB or smaller.", 400);
+  if (file.size === 0 || file.size > MAX_ATTACHMENT_BYTES) {
+    return jsonError("Attachments must be between 1 byte and 5 MB.", 400);
   }
 
   const ext = path.extname(file.name).toLowerCase();
@@ -30,15 +31,19 @@ export async function POST(request: Request) {
     return jsonError("Allowed file types: PNG, JPG, WEBP, PDF, TXT, MD.", 400);
   }
 
-  const bytes = await file.arrayBuffer();
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (!isValidUploadedFileContent(ext, buffer)) {
+    return jsonError("The uploaded file contents do not match the selected file type.", 400);
+  }
+
   const storedName = `${crypto.randomUUID()}${ext}`;
-  const contentType = file.type || getContentTypeForExtension(ext);
+  const contentType = getContentTypeForExtension(ext);
 
   try {
     await saveUserAttachment({
       userId: auth.user.id,
       storedName,
-      buffer: Buffer.from(bytes),
+      buffer,
       contentType,
     });
   } catch (err) {

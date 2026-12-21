@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
 import { processAssistantCommand } from "@/lib/assistant";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { assistantQuerySchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
+
+  const rate = await checkRateLimitPersistent(`assistant:${auth.user.id}`, 20, 60_000);
+  if (!rate.allowed) {
+    return jsonError(
+      `Too many assistant requests. Please wait ${rate.retryAfterSeconds}s.`,
+      429,
+    );
+  }
 
   let body: unknown;
   try {

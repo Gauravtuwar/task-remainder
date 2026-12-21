@@ -84,6 +84,28 @@ const activityTypeEnum = z.enum([
   "entertainment",
 ]);
 
+const safeAttachmentUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    (val) =>
+      /^\/api\/attachments\/[A-Za-z0-9._-]+$/.test(val) ||
+      /^https:\/\/[^\s<>"'`]+$/i.test(val),
+    "Attachment URL must be a valid uploaded attachment path or HTTPS URL.",
+  );
+
+const safeAvatarUrlSchema = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine(
+    (val) =>
+      /^\/(?!\/)[^\s<>"'`]+$/.test(val) ||
+      /^https:\/\/[^\s<>"'`]+$/i.test(val),
+    "Avatar URL must be a valid HTTPS or relative image path.",
+  );
+
 const taskBaseShape = {
   title: z.string().trim().min(1, "Task title is required.").max(180),
   description: z.string().max(2000),
@@ -97,7 +119,7 @@ const taskBaseShape = {
   reminderOffsetMinutes: z.number().int().min(0).max(10080).nullable(),
   isBreak: z.boolean(),
   attachmentName: z.string().max(255).nullable(),
-  attachmentUrl: z.string().max(2000).nullable(),
+  attachmentUrl: safeAttachmentUrlSchema.nullable(),
   attachmentSize: z.number().int().min(0).nullable(),
   attachmentType: z.string().max(120).nullable(),
   difficulty: z.enum(["easy", "medium", "hard"]),
@@ -192,7 +214,7 @@ export const profileUpdateSchema = z.object({
   bio: z.string().max(500).optional(),
   timezone: z.string().max(100).optional(),
   locationLabel: z.string().max(120).optional(),
-  avatarUrl: z.string().max(1000).nullable().optional(),
+  avatarUrl: safeAvatarUrlSchema.nullable().optional(),
 });
 
 export const noteSchema = z.object({
@@ -201,6 +223,13 @@ export const noteSchema = z.object({
   content: z.string().trim().min(1).max(8000),
   mood: z.string().max(40).optional().default("calm"),
   isPinned: z.boolean().optional().default(false),
+});
+
+export const notePatchSchema = noteSchema.partial();
+
+export const friendGroupMembershipPatchSchema = z.object({
+  leave: z.boolean().optional(),
+  shareStats: z.boolean().optional(),
 });
 
 export const routineSchema = z.object({
@@ -344,7 +373,7 @@ export const alarmCreateSchema = z
     repeatType: alarmRepeatTypeEnum.optional().default("once"),
     repeatDays: z.array(z.number().int().min(0).max(6)).max(7).optional().default([]),
     ringtone: alarmRingtoneEnum.optional().default("default"),
-    customRingtoneUrl: z.string().max(1000).nullable().optional(),
+    customRingtoneUrl: safeAttachmentUrlSchema.nullable().optional(),
     customRingtoneName: z.string().max(200).nullable().optional(),
     vibrationEnabled: z.boolean().optional().default(true),
     isEnabled: z.boolean().optional().default(true),
@@ -382,7 +411,7 @@ export const alarmPatchSchema = z
     repeatType: alarmRepeatTypeEnum.optional(),
     repeatDays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
     ringtone: alarmRingtoneEnum.optional(),
-    customRingtoneUrl: z.string().max(1000).nullable().optional(),
+    customRingtoneUrl: safeAttachmentUrlSchema.nullable().optional(),
     customRingtoneName: z.string().max(200).nullable().optional(),
     vibrationEnabled: z.boolean().optional(),
     isEnabled: z.boolean().optional(),

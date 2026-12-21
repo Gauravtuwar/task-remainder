@@ -19,8 +19,18 @@ import {
 } from "@/lib/security";
 
 export async function GET(request: Request) {
+  const ip = getClientIp(request);
+  const ipLimit = await checkRateLimitPersistent(`verify-check:ip:${ip}`, 30, 60_000);
   const url = new URL(request.url);
   const origin = getCanonicalRequestOrigin(request);
+  if (!ipLimit.allowed) {
+    return NextResponse.redirect(
+      `${origin}/verify-email?status=error&reason=${encodeURIComponent(
+        `Too many verification requests. Please try again in ${ipLimit.retryAfterSeconds}s.`,
+      )}`,
+      302,
+    );
+  }
   const token = url.searchParams.get("token") || "";
 
   if (token.length < 10) {
@@ -63,6 +73,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (!verifySameOriginRequest(request)) {
     return jsonError("Cross-origin request rejected.", 403);
+  }
+
+  const ip = getClientIp(request);
+  const ipLimit = await checkRateLimitPersistent(`verify-post:ip:${ip}`, 20, 60_000);
+  if (!ipLimit.allowed) {
+    return jsonError(
+      `Too many verification attempts. Please try again in ${ipLimit.retryAfterSeconds}s.`,
+      429,
+    );
   }
 
   let body: { token?: string };

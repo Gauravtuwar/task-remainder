@@ -6,6 +6,7 @@ import {
   joinFriendGroupByCode,
   listUserFriendGroups,
 } from "@/lib/db/gamification-repo";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { friendGroupCreateSchema, friendGroupJoinSchema } from "@/lib/validation";
 
 export async function GET(request: Request) {
@@ -29,6 +30,10 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "join") {
+    const rate = await checkRateLimitPersistent(`group-join:${auth.user.id}`, 15, 60_000);
+    if (!rate.allowed) {
+      return jsonError(`Too many group join attempts. Please wait ${rate.retryAfterSeconds}s.`, 429);
+    }
     const parsed = friendGroupJoinSchema.safeParse({ code: body.code });
     if (!parsed.success) {
       return jsonError(parsed.error.issues[0]?.message || "Invalid invite code.", 400);

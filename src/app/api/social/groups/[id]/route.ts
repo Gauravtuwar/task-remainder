@@ -4,6 +4,7 @@ import {
   getGroupLeaderboard,
   updateGroupMembership,
 } from "@/lib/db/gamification-repo";
+import { friendGroupMembershipPatchSchema } from "@/lib/validation";
 
 export async function GET(
   request: Request,
@@ -36,14 +37,19 @@ export async function PATCH(
   if ("response" in auth) return auth.response;
   const { id } = await context.params;
 
-  let body: { leave?: boolean; shareStats?: boolean };
+  let body: unknown;
   try {
     body = await request.json();
   } catch {
     return jsonError("Invalid JSON request.", 400);
   }
 
-  const ok = await updateGroupMembership(auth.user.id, id, body);
+  const parsed = friendGroupMembershipPatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(parsed.error.issues[0]?.message || "Invalid group update.", 400);
+  }
+
+  const ok = await updateGroupMembership(auth.user.id, id, parsed.data);
   if (!ok) return jsonError("Group membership not found.", 404);
   return NextResponse.json({ ok: true });
 }

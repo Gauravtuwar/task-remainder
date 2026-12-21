@@ -7,17 +7,29 @@ export async function POST(request: Request) {
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
+  const MAX_ICS_BYTES = 1024 * 1024;
   let icsText = "";
   const contentType = request.headers.get("content-type") || "";
   if (contentType.includes("multipart/form-data")) {
     const fd = await request.formData().catch(() => null);
     const file = fd?.get("file");
     if (file instanceof File) {
+      if (file.size > MAX_ICS_BYTES) {
+        return jsonError("Calendar import file must be 1 MB or smaller.", 400);
+      }
       icsText = await file.text();
     }
   } else {
-    const body = (await request.json().catch(() => null)) as { ics?: string } | null;
-    icsText = body?.ics || "";
+    const raw = await request.text().catch(() => "");
+    if (raw.length > MAX_ICS_BYTES) {
+      return jsonError("Calendar import payload must be 1 MB or smaller.", 400);
+    }
+    try {
+      const body = JSON.parse(raw) as { ics?: string } | null;
+      icsText = typeof body?.ics === "string" ? body.ics : "";
+    } catch {
+      icsText = "";
+    }
   }
 
   if (!icsText.includes("BEGIN:VCALENDAR")) {

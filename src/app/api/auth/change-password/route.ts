@@ -1,6 +1,8 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
-import { findUserById, updateUserPasswordHash } from "@/lib/db/repository";
+import { findUserById, revokeOtherUserSessions, updateUserPasswordHash } from "@/lib/db/repository";
 import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { hashPassword, verifyPassword } from "@/lib/security";
 import { changePasswordSchema } from "@/lib/validation";
@@ -44,6 +46,9 @@ export async function POST(request: Request) {
     }
 
     await updateUserPasswordHash(user.id, hashPassword(parsed.data.newPassword));
+    const cookieStore = await cookies();
+    const currentRawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    await revokeOtherUserSessions(user.id, currentRawToken);
     return NextResponse.json({ message: "Password updated successfully." });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Database error";

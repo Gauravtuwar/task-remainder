@@ -114,6 +114,50 @@ export function verifySignedOAuthState(state: string): {
   return { valid: ok, fromPage: tag === "s" ? "signup" : "login" };
 }
 
+export function createSignedCalendarState(userId: string): {
+  state: string;
+  cookiePayload: string;
+} {
+  const nonce = generateOpaqueToken(24);
+  const msg = `${userId}.${nonce}`;
+  const sig = crypto
+    .createHmac("sha256", getSecret())
+    .update(msg)
+    .digest("base64url");
+  return {
+    state: nonce,
+    cookiePayload: `${msg}.${sig}`,
+  };
+}
+
+export function verifySignedCalendarState(
+  cookiePayload: string | undefined,
+  queryState: string | null,
+): string | null {
+  if (!cookiePayload || !queryState) return null;
+  const parts = cookiePayload.split(".");
+  if (parts.length !== 3) return null;
+  const [userId, nonce, sig] = parts;
+  if (!userId || !nonce || !sig) return null;
+
+  const nonceBuf = Buffer.from(nonce, "utf8");
+  const queryBuf = Buffer.from(queryState, "utf8");
+  if (nonceBuf.length !== queryBuf.length || !crypto.timingSafeEqual(nonceBuf, queryBuf)) {
+    return null;
+  }
+
+  const expectedSig = crypto
+    .createHmac("sha256", getSecret())
+    .update(`${userId}.${nonce}`)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig, "utf8");
+  const expBuf = Buffer.from(expectedSig, "utf8");
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  return userId;
+}
+
 function getEncryptionKey(): Buffer {
   return crypto.createHash("sha256").update(getSecret()).digest();
 }
@@ -203,17 +247,33 @@ export function verifySameOriginRequest(request: Request): boolean {
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
     return true;
   }
-  const origin = request.headers.get("origin");
-  if (!origin) return true; // non-browser clients / curl / server calls
-  const host = request.headers.get("host");
-  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0].trim();
-  try {
-    const parsedOrigin = new URL(origin);
-    if (host && parsedOrigin.host === host) return true;
-    if (forwardedHost && parsedOrigin.host === forwardedHost) return true;
-    const configuredOrigin = new URL(getAppOrigin(request.url));
-    return parsedOrigin.origin === configuredOrigin.origin;
-  } catch {
+  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase().trim();
+  if (fetchSite === "cross-site") {
     return false;
   }
+
+  const host = request.headers.get("host");
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0].trim();
+
+  const matchesTrustedHost = (urlHeader: string): boolean => {
+    try {
+      const parsed = new URL(urlHeader);
+      if (host && parsed.host === host) return true;
+      if (forwardedHost && parsed.host === forwardedHost) return true;
+      const configuredOrigin = new URL(getAppOrigin(request.url));
+      return parsed.origin === configuredOrigin.origin;
+    } catch {
+      return false;
+    }
+  };
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    return matchesTrustedHost(origin);
+  }
+  const referer = request.headers.get("referer");
+  if (referer) {
+    return matchesTrustedHost(referer);
+  }
+  return true; // non-browser clients / curl / server calls without Origin or Referer
 }

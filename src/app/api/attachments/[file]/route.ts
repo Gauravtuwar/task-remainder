@@ -60,11 +60,16 @@ async function serveAttachment(
   }
 
   const totalLength = attachment.buffer.byteLength;
+  const isTextLike = attachment.contentType.startsWith("text/");
+  const isPdf = attachment.contentType === "application/pdf";
   const baseHeaders: Record<string, string> = {
     "Content-Type": attachment.contentType,
-    "Content-Disposition": `inline; filename="${attachment.safeName}"`,
+    "Content-Disposition": `${isTextLike ? "attachment" : "inline"}; filename="${attachment.safeName}"`,
     "Accept-Ranges": "bytes",
     "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": isPdf
+      ? "default-src 'none'; object-src 'self'"
+      : "default-src 'none'; sandbox",
     "Cache-Control": "private, max-age=3600",
   };
 

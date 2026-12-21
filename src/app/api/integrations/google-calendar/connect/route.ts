@@ -6,7 +6,7 @@ import {
   buildGoogleCalendarAuthUrl,
   isGoogleCalendarConfigured,
 } from "@/lib/google-calendar";
-import { generateOpaqueToken, getAppOrigin } from "@/lib/security";
+import { createSignedCalendarState, getAppOrigin } from "@/lib/security";
 
 export async function GET(request: Request) {
   const auth = await requireAuthenticatedUser(request);
@@ -23,9 +23,9 @@ export async function GET(request: Request) {
     );
   }
 
-  const state = generateOpaqueToken(24);
+  const { state, cookiePayload } = createSignedCalendarState(auth.user.id);
   const cookieStore = await cookies();
-  cookieStore.set("seasona_gcal_state", `${auth.user.id}:${state}`, {
+  cookieStore.set("seasona_gcal_state", cookiePayload, {
     httpOnly: true,
     sameSite: "lax",
     secure: isHttpsRequest(request),

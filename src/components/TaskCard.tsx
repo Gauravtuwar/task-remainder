@@ -290,7 +290,10 @@ export const TaskCard = React.memo(function TaskCard({
               </span>
             )}
 
-            {task.attachmentName && task.attachmentUrl && (
+            {task.attachmentName &&
+              task.attachmentUrl &&
+              (task.attachmentUrl.startsWith("/api/attachments/") ||
+                /^https:\/\//i.test(task.attachmentUrl)) && (
               <a
                 href={task.attachmentUrl}
                 target="_blank"

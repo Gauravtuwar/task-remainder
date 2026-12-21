@@ -10,7 +10,11 @@ import {
 } from "../src/lib/dates";
 import { generateOccurrenceDates } from "../src/lib/recurrence";
 import { buildIcsCalendar, parseIcsEvents } from "../src/lib/ics";
-import { buildEmailVerificationEmail, buildPasswordResetEmail } from "../src/lib/email";
+import {
+  buildEmailVerificationEmail,
+  buildPasswordResetEmail,
+  sendTransactionalEmail,
+} from "../src/lib/email";
 import { dbBool, isPostgresMode } from "../src/lib/db/client";
 import {
   getDatabaseUrl,
@@ -18,12 +22,14 @@ import {
   sanitizePgConnectionString,
 } from "../src/lib/db/postgres";
 import {
+  isValidUploadedFileContent,
   readUserAttachment,
   saveUserAttachment,
   StorageConfigError,
 } from "../src/lib/storage";
 import { isWebPushConfigured } from "../src/lib/push";
 import {
+  createSignedCalendarState,
   createSignedOAuthState,
   getCanonicalRequestOrigin,
   getRequestOrigin,
@@ -32,6 +38,7 @@ import {
   SessionSecretConfigError,
   verifyPassword,
   verifySameOriginRequest,
+  verifySignedCalendarState,
   verifySignedOAuthState,
 } from "../src/lib/security";
 import { resetDbForTests } from "../src/lib/db/sqlite";
@@ -66,6 +73,7 @@ import {
   MaxActiveDevicesError,
   resetUserStreak,
   revokeAllUserSessions,
+  revokeOtherUserSessions,
   revokeUserSessionById,
   SESSION_ABSOLUTE_MAX_MS,
   SESSION_INACTIVITY_MAX_MS,
@@ -95,8 +103,14 @@ import {
   toggleHabitCompletion,
   updateActivitySession,
 } from "../src/lib/db/gamification-repo";
-import { checkRateLimit, checkRateLimitPersistent } from "../src/lib/rate-limit";
-import { preferencesUpdateSchema, taskCreateSchema, taskUpdateSchema } from "../src/lib/validation";
+import { checkRateLimit, checkRateLimitPersistent, getClientIp } from "../src/lib/rate-limit";
+import {
+  alarmCreateSchema,
+  preferencesUpdateSchema,
+  profileUpdateSchema,
+  taskCreateSchema,
+  taskUpdateSchema,
+} from "../src/lib/validation";
 import {
   formatLocalizedDate,
   formatLocalizedNumber,
@@ -2130,5 +2144,132 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     await updatePreferences(langUser.id, { language: "mr" });
     const reloadedAfterLogin = await getAuthenticatedUserById(langUser.id);
     expect(reloadedAfterLogin?.preferences.language).toBe("mr");
+  });
+
+  it("Security Audit Regressions: blocks unverified Google pre-hijack, revokes sibling sessions, rejects unsafe URIs/magic bytes/CSRF, and fails closed on hosted email", async () => {
+    // 1. Pre-hijack mitigation: attacker creates unverified account with password; real owner later signs in via Google
+    const victimEmail = "prehijack.victim@tasker.test";
+    const attacker = await createUserAccount({
+      email: victimEmail,
+      fullName: "Attacker PreSignup",
+      passwordHash: hashPassword("AttackerPass#2026"),
+      authProvider: "email",
+      emailVerified: false,
+    });
+    const staleToken = await createAuthToken(attacker.id, victimEmail, "verify_email", 60);
+    const staleSess = await createSessionRecord(attacker.id, false, "Attacker UA");
+
+    const googleClaimed = await findOrCreateGoogleUser({
+      email: victimEmail,
+      fullName: "Real Victim",
+      googleId: "google-sub-victim-999",
+      emailVerified: true,
+    });
+    expect(googleClaimed.id).toBe(attacker.id);
+    expect(googleClaimed.emailVerified).toBe(true);
+    expect(googleClaimed.passwordHash).toBeNull();
+    expect(verifyPassword("AttackerPass#2026", googleClaimed.passwordHash)).toBe(false);
+    expect(await getSessionUserByToken(staleSess.rawToken)).toBeNull();
+    expect(await consumeAuthToken(staleToken, "verify_email")).toBeNull();
+
+    // 2. Sibling session revocation keeps current device active and terminates others
+    const s1 = await createSessionRecord(googleClaimed.id, true, "Device 1");
+    const s2 = await createSessionRecord(googleClaimed.id, true, "Device 2");
+    await revokeOtherUserSessions(googleClaimed.id, s1.rawToken);
+    expect(await getSessionUserByToken(s1.rawToken)).not.toBeNull();
+    expect(await getSessionUserByToken(s2.rawToken)).toBeNull();
+
+    // 3. Signed Google Calendar OAuth state validation
+    const calState = createSignedCalendarState(googleClaimed.id);
+    expect(verifySignedCalendarState(calState.cookiePayload, calState.state)).toBe(
+      googleClaimed.id,
+    );
+    expect(verifySignedCalendarState(calState.cookiePayload, "tampered-state")).toBeNull();
+    expect(verifySignedCalendarState("tampered.cookie.sig", calState.state)).toBeNull();
+
+    // 4. CSRF Same-Origin checks (Origin, Referer, Sec-Fetch-Site)
+    const crossSiteReq = new Request("https://tasker.example/api/tasks", {
+      method: "POST",
+      headers: { host: "tasker.example", "sec-fetch-site": "cross-site" },
+    });
+    expect(verifySameOriginRequest(crossSiteReq)).toBe(false);
+
+    const badRefererReq = new Request("https://tasker.example/api/tasks", {
+      method: "POST",
+      headers: { host: "tasker.example", referer: "https://evil.example/form" },
+    });
+    expect(verifySameOriginRequest(badRefererReq)).toBe(false);
+
+    // 5. Client IP extraction prioritizes platform-verified headers over X-Forwarded-For
+    const spoofedReq = new Request("https://tasker.example/api/auth/login", {
+      method: "POST",
+      headers: {
+        "x-forwarded-for": "198.51.100.77",
+        "x-vercel-forwarded-for": "203.0.113.9",
+      },
+    });
+    expect(getClientIp(spoofedReq)).toBe("203.0.113.9");
+
+    // 6. URI scheme allowlisting prevents javascript:/data: XSS links in tasks, alarms, and profiles
+    expect(
+      taskCreateSchema.safeParse({
+        title: "Safe attachment",
+        scheduledDate: "2026-12-21",
+        attachmentUrl: "/api/attachments/file-123.png",
+      }).success,
+    ).toBe(true);
+    expect(
+      taskCreateSchema.safeParse({
+        title: "Evil attachment",
+        scheduledDate: "2026-12-21",
+        attachmentUrl: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
+    expect(
+      alarmCreateSchema.safeParse({
+        title: "Evil ringtone",
+        alarmTime: "07:00",
+        ringtone: "custom",
+        customRingtoneUrl: "data:text/html,<script>alert(1)</script>",
+      }).success,
+    ).toBe(false);
+    expect(
+      profileUpdateSchema.safeParse({
+        avatarUrl: "javascript:alert(document.cookie)",
+      }).success,
+    ).toBe(false);
+
+    // 7. Magic-byte file validation stops renamed scripts/HTML disguised as images, PDFs, or audio
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fakeScript = Buffer.from("<script>alert(1)</script>");
+    const validPdf = Buffer.from("%PDF-1.7\n1 0 obj");
+    const validId3 = Buffer.from("ID3\x03\x00");
+    expect(isValidUploadedFileContent(".png", validPng)).toBe(true);
+    expect(isValidUploadedFileContent(".png", fakeScript)).toBe(false);
+    expect(isValidUploadedFileContent(".pdf", validPdf)).toBe(true);
+    expect(isValidUploadedFileContent(".pdf", fakeScript)).toBe(false);
+    expect(isValidUploadedFileContent(".mp3", validId3)).toBe(true);
+    expect(isValidUploadedFileContent(".mp3", fakeScript)).toBe(false);
+
+    // 8. Hosted email delivery fails closed without exposing verification URLs when SMTP is missing
+    const prevVercel = process.env.VERCEL;
+    const prevSmtpHost = process.env.SMTP_HOST;
+    try {
+      process.env.VERCEL = "1";
+      delete process.env.SMTP_HOST;
+      await expect(
+        sendTransactionalEmail({
+          to: "prod.check@tasker.test",
+          subject: "Verify",
+          text: "Verify",
+          html: "<p>Verify</p>",
+          actionUrl: "https://task-remainder-puce.vercel.app/api/auth/verify-email?token=secret",
+        }),
+      ).rejects.toThrow(/SMTP/i);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      if (prevSmtpHost !== undefined) process.env.SMTP_HOST = prevSmtpHost;
+    }
   });
 });

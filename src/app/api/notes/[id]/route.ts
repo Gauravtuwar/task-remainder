@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireAuthenticatedUser } from "@/lib/api-helpers";
 import { deleteNote, updateNote } from "@/lib/db/repository";
+import { notePatchSchema } from "@/lib/validation";
 
 export async function PATCH(
   request: Request,
@@ -10,14 +11,19 @@ export async function PATCH(
   if ("response" in auth) return auth.response;
   const { id } = await context.params;
 
-  let body: { title?: string; content?: string; mood?: string; isPinned?: boolean; noteDate?: string };
+  let body: unknown;
   try {
     body = await request.json();
   } catch {
     return jsonError("Invalid JSON request.", 400);
   }
 
-  const updated = await updateNote(auth.user.id, id, body);
+  const parsed = notePatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(parsed.error.issues[0]?.message || "Invalid note update.", 400);
+  }
+
+  const updated = await updateNote(auth.user.id, id, parsed.data);
   if (!updated) return jsonError("Note not found.", 404);
   return NextResponse.json({ note: updated });
 }
