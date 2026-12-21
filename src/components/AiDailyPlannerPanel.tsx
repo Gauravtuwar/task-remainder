@@ -23,41 +23,47 @@ import type {
 } from "@/types/seasona";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { formatTimeDisplay } from "@/lib/dates";
+import { formatLocalizedDate, formatLocalizedNumber, translatePriorityLabel } from "@/lib/i18n";
 import { readResponseJson } from "@/lib/http";
 
-const PRIORITY_BADGE: Record<TaskPriority, { bg: string; text: string; label: string }> = {
-  low: { bg: "#eef2f6", text: "#475569", label: "Low" },
-  normal: { bg: "var(--accent-soft)", text: "var(--accent)", label: "Medium" },
-  medium: { bg: "var(--accent-soft)", text: "var(--accent)", label: "Medium" },
-  high: { bg: "#fff3df", text: "#9a5400", label: "High" },
-  urgent: { bg: "#fdebec", text: "#b42318", label: "Urgent" },
+const PRIORITY_BADGE: Record<TaskPriority, { bg: string; text: string }> = {
+  low: { bg: "#eef2f6", text: "#475569" },
+  normal: { bg: "var(--accent-soft)", text: "var(--accent)" },
+  medium: { bg: "var(--accent-soft)", text: "var(--accent)" },
+  high: { bg: "#fff3df", text: "#9a5400" },
+  urgent: { bg: "#fdebec", text: "#b42318" },
 };
 
-function formatDurationSourceBadge(item: DailyPlanScheduleItem): {
+function formatDurationSourceBadge(
+  item: DailyPlanScheduleItem,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  language: "en" | "hi" | "mr",
+): {
   label: string;
   title: string;
 } {
+  const mins = formatLocalizedNumber(language, item.durationMinutes);
   if (item.kind === "break") {
     return {
-      label: `Break · ${item.durationMinutes}m`,
-      title: "Suggested rest break between deep focus blocks",
+      label: t("planner.breakLabel", { mins }),
+      title: t("planner.breakTitle"),
     };
   }
   if (item.durationSource === "user_provided") {
     return {
-      label: `User-set · ${item.durationMinutes}m`,
-      title: "Duration specified by you on this task",
+      label: t("planner.userSetLabel", { mins }),
+      title: t("planner.userSetTitle"),
     };
   }
   if (item.durationSource === "user_time_window") {
     return {
-      label: `Window · ${item.durationMinutes}m`,
-      title: "Duration calculated from your task start/end times",
+      label: t("planner.windowLabel", { mins }),
+      title: t("planner.windowTitle"),
     };
   }
   return {
-    label: `Est. ~${item.durationMinutes}m`,
-    title: "AI-estimated duration based on task difficulty",
+    label: t("planner.estLabel", { mins }),
+    title: t("planner.estTitle"),
   };
 }
 
@@ -72,7 +78,7 @@ export function AiDailyPlannerPanel({
   taskSignature: string;
   onPlanApplied: () => Promise<void> | void;
 }) {
-  const { showToast, t } = useSeasona();
+  const { showToast, language, locale, t } = useSeasona();
 
   const [plan, setPlan] = useState<DailyPlanRecord | null>(null);
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -292,7 +298,7 @@ export function AiDailyPlannerPanel({
       }
       setPlan(data.plan);
       setConfirmOpen(false);
-      showToast(data.message || "Schedule updated cleanly.");
+      showToast(data.message || t("planner.scheduleUpdatedToast"));
       await onPlanApplied();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to apply schedule changes.");
@@ -310,7 +316,7 @@ export function AiDailyPlannerPanel({
 
   return (
     <section
-      aria-label="AI Daily Planner"
+      aria-label={t("planner.title")}
       className="rounded-3xl border p-5 sm:p-6"
       style={{
         backgroundColor: "var(--bg-surface)",
@@ -334,12 +340,12 @@ export function AiDailyPlannerPanel({
                     plan.status === "accepted" ? "var(--badge-success-text)" : "var(--accent)",
                 }}
               >
-                {plan.status === "accepted" ? "Applied to Schedule" : "Draft Plan"}
+                {plan.status === "accepted" ? t("planner.appliedBadge") : t("planner.draftBadge")}
               </span>
             )}
           </div>
           <p className="mt-1 text-xs sm:text-sm" style={{ color: "var(--text-secondary)" }}>
-            Organizes pending priorities, detects time conflicts, adds healthy breaks, and keeps you in control.
+            {t("planner.subtitle")}
           </p>
         </div>
 
@@ -351,7 +357,7 @@ export function AiDailyPlannerPanel({
           >
             <Clock className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} aria-hidden="true" />
             <label htmlFor="planner-start" className="font-semibold" style={{ color: "var(--text-muted)" }}>
-              From
+              {t("planner.fromTime")}
             </label>
             <input
               id="planner-start"
@@ -362,7 +368,7 @@ export function AiDailyPlannerPanel({
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
             <label htmlFor="planner-end" className="font-semibold" style={{ color: "var(--text-muted)" }}>
-              to
+              {t("planner.toTime")}
             </label>
             <input
               id="planner-end"
@@ -423,22 +429,24 @@ export function AiDailyPlannerPanel({
       {confirmOpen && plan && (
         <div
           role="dialog"
-          aria-label="Confirm schedule update"
+          aria-label={t("planner.confirmTitle")}
           className="mt-4 rounded-2xl border p-4"
           style={{
             backgroundColor: "var(--accent-soft)",
             borderColor: "var(--accent)",
           }}
         >
-          <p className="text-sm font-bold">
-            Apply schedule to your tasks?
-          </p>
+          <p className="text-sm font-bold">{t("planner.confirmTitle")}</p>
           <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-            This will schedule <strong>{acceptedTaskCount}</strong> accepted task{acceptedTaskCount === 1 ? "" : "s"} into today&apos;s suggested times
-            {acceptedPostponeCount > 0
-              ? ` and move ${acceptedPostponeCount} deferred task${acceptedPostponeCount === 1 ? "" : "s"} to tomorrow`
-              : ""}
-            . Rejected items stay untouched, and no tasks, deadlines, or priorities are ever deleted.
+            {t("planner.confirmBody", {
+              tasks: formatLocalizedNumber(language, acceptedTaskCount),
+              postpone:
+                acceptedPostponeCount > 0
+                  ? t("planner.confirmPostponePart", {
+                      count: formatLocalizedNumber(language, acceptedPostponeCount),
+                    })
+                  : "",
+            })}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -449,7 +457,7 @@ export function AiDailyPlannerPanel({
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-              {applying ? "Applying..." : "Confirm & Apply Plan"}
+              {applying ? t("planner.applyingBtn") : t("planner.confirmApplyBtn")}
             </button>
             <button
               type="button"
@@ -475,9 +483,9 @@ export function AiDailyPlannerPanel({
           style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
         >
           <div className="min-w-0">
-            <p className="text-sm font-bold">Ready when you are</p>
+            <p className="text-sm font-bold">{t("planner.readyTitle")}</p>
             <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-              Choose your available window and click <strong>Generate Plan</strong> to prioritize pending &amp; overdue tasks automatically.
+              {t("planner.readyDesc")}
             </p>
           </div>
         </div>
@@ -490,10 +498,18 @@ export function AiDailyPlannerPanel({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
               <span>
-                Planned Progress: {plan.progress.completedPlannedCount}/{plan.progress.acceptedTaskCount} accepted tasks completed ({plan.progress.completionPct}%)
+                {t("planner.plannedProgress", {
+                  completed: formatLocalizedNumber(language, plan.progress.completedPlannedCount),
+                  total: formatLocalizedNumber(language, plan.progress.acceptedTaskCount),
+                  pct: formatLocalizedNumber(language, plan.progress.completionPct),
+                })}
               </span>
               <span style={{ color: "var(--text-secondary)" }}>
-                Realistic Target: {plan.recommendations.realisticTargetCount} task{plan.recommendations.realisticTargetCount === 1 ? "" : "s"} · {plan.recommendations.totalEstimatedMinutes}m / {plan.recommendations.availableMinutes}m window
+                {t("planner.realisticTarget", {
+                  count: formatLocalizedNumber(language, plan.recommendations.realisticTargetCount),
+                  est: formatLocalizedNumber(language, plan.recommendations.totalEstimatedMinutes),
+                  avail: formatLocalizedNumber(language, plan.recommendations.availableMinutes),
+                })}
               </span>
             </div>
             <div
@@ -514,24 +530,24 @@ export function AiDailyPlannerPanel({
               style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <h3 className="text-sm font-bold">AI Recommendations</h3>
+                <h3 className="text-sm font-bold">{t("planner.aiRecsTitle")}</h3>
                 <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                  {plan.usedExternalAi ? "AI-Enhanced Coaching" : "Smart Scheduling Engine"}
+                  {plan.usedExternalAi ? t("planner.aiEnhanced") : t("planner.smartEngine")}
                 </span>
               </div>
               <ul className="mt-2.5 space-y-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
                 {plan.recommendations.startFirstTitle && (
                   <li>
-                    <strong style={{ color: "var(--text-primary)" }}>Start first:</strong>{" "}
+                    <strong style={{ color: "var(--text-primary)" }}>{t("planner.startFirst")}</strong>{" "}
                     {plan.recommendations.startFirstTitle}
                   </li>
                 )}
                 <li>
-                  <strong style={{ color: "var(--text-primary)" }}>Urgent &amp; Deadlines:</strong>{" "}
+                  <strong style={{ color: "var(--text-primary)" }}>{t("planner.urgentDeadlines")}</strong>{" "}
                   {plan.recommendations.urgentSummary}
                 </li>
                 <li>
-                  <strong style={{ color: "var(--text-primary)" }}>Productivity Tip:</strong>{" "}
+                  <strong style={{ color: "var(--text-primary)" }}>{t("planner.productivityTip")}</strong>{" "}
                   {plan.recommendations.productivityTip}
                 </li>
               </ul>
@@ -552,15 +568,17 @@ export function AiDailyPlannerPanel({
                   <CalendarClock className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
                 )}
                 {plan.conflicts.length > 0
-                  ? `Detected Conflicts (${plan.conflicts.length})`
-                  : "Schedule Balance"}
+                  ? t("planner.conflictsTitle", {
+                      count: formatLocalizedNumber(language, plan.conflicts.length),
+                    })
+                  : t("planner.scheduleBalance")}
               </h3>
               {plan.conflicts.length > 0 ? (
                 <ul className="mt-2 space-y-1.5 text-xs">
                   {plan.conflicts.map((c) => (
                     <li key={c.conflictId} className="rounded-lg bg-white/70 px-2.5 py-1.5">
                       <span className="font-semibold text-amber-900">
-                        Overlap ({c.overlapWindow}):
+                        {t("planner.overlapLabel", { window: c.overlapWindow })}
                       </span>{" "}
                       {c.suggestion}
                     </li>
@@ -581,7 +599,9 @@ export function AiDailyPlannerPanel({
               style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
             >
               <p className="text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                Suggested to Postpone ({plan.postponeSuggestions.length})
+                {t("planner.suggestedPostpone", {
+                  count: formatLocalizedNumber(language, plan.postponeSuggestions.length),
+                })}
               </p>
               <div className="mt-2.5 space-y-2">
                 {plan.postponeSuggestions.map((p) => (
@@ -593,7 +613,15 @@ export function AiDailyPlannerPanel({
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{p.title}</p>
                       <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        Move {p.scheduledDate} &rarr; {p.recommendedDate} · {p.durationSource === "ai_estimated" ? `Est. ~${p.estimatedMinutes}m` : `${p.estimatedMinutes}m`} · {p.reason}
+                        {t("planner.moveLabel", {
+                          from: formatLocalizedDate(language, p.scheduledDate, { dateStyle: "short" }),
+                          to: formatLocalizedDate(language, p.recommendedDate, { dateStyle: "short" }),
+                        })}{" "}
+                        ·{" "}
+                        {p.durationSource === "ai_estimated"
+                          ? t("planner.estLabel", { mins: formatLocalizedNumber(language, p.estimatedMinutes) })
+                          : t("activity.minsTracked", { mins: formatLocalizedNumber(language, p.estimatedMinutes) }).split(" ")[0]}{" "}
+                        · {p.reason}
                       </p>
                     </div>
                     <button
@@ -608,7 +636,7 @@ export function AiDailyPlannerPanel({
                       }}
                     >
                       {p.accepted ? <Check className="h-3 w-3" aria-hidden="true" /> : <X className="h-3 w-3" aria-hidden="true" />}
-                      {p.accepted ? "Accepted" : "Keep Today"}
+                      {p.accepted ? t("planner.accepted") : t("planner.keepToday")}
                     </button>
                   </div>
                 ))}
@@ -622,12 +650,12 @@ export function AiDailyPlannerPanel({
               className="rounded-2xl border p-6 text-center text-sm"
               style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
             >
-              You have no pending tasks to schedule right now. Add a task above and click <strong>Regenerate Plan</strong>.
+              {t("planner.noTasksSchedule")}
             </div>
           ) : (
             <div className="space-y-2.5">
               {plan.items.map((item, idx) => {
-                const durMeta = formatDurationSourceBadge(item);
+                const durMeta = formatDurationSourceBadge(item, t, language);
                 const priMeta = item.priority ? PRIORITY_BADGE[item.priority] || PRIORITY_BADGE.normal : null;
                 const isEditing = editingItemId === item.itemId;
                 return (
@@ -655,8 +683,8 @@ export function AiDailyPlannerPanel({
                             color: item.kind === "break" ? "#146c43" : "var(--accent)",
                           }}
                         >
-                          {formatTimeDisplay(item.plannedStartTime)} &ndash;{" "}
-                          {formatTimeDisplay(item.plannedEndTime)}
+                          {formatTimeDisplay(item.plannedStartTime, locale)} &ndash;{" "}
+                          {formatTimeDisplay(item.plannedEndTime, locale)}
                         </span>
 
                         {item.kind === "break" && (
@@ -673,24 +701,24 @@ export function AiDailyPlannerPanel({
 
                         {item.isTaskCompleted && (
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-                            Done
+                            {t("planner.doneBadge")}
                           </span>
                         )}
                       </div>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                        {priMeta && (
+                        {priMeta && item.priority && (
                           <span
                             className="rounded-full px-2 py-0.5 font-semibold"
                             style={{ backgroundColor: priMeta.bg, color: priMeta.text }}
                           >
-                            {priMeta.label}
+                            {translatePriorityLabel(language, item.priority)}
                           </span>
                         )}
 
                         {item.urgencyLevel === "overdue" && item.kind === "task" && (
                           <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">
-                            Overdue
+                            {t("planner.overdueBadge")}
                           </span>
                         )}
 
@@ -712,7 +740,7 @@ export function AiDailyPlannerPanel({
                         <div className="mt-2.5 flex flex-wrap items-center gap-2">
                           <input
                             type="time"
-                            aria-label="Edit start time"
+                            aria-label={t("tasks.fieldStartTime")}
                             value={editStartTime}
                             onChange={(e) => setEditStartTime(e.target.value)}
                             className="min-h-[36px] rounded-lg border px-2 text-xs"
@@ -721,7 +749,7 @@ export function AiDailyPlannerPanel({
                           <span className="text-xs">&ndash;</span>
                           <input
                             type="time"
-                            aria-label="Edit end time"
+                            aria-label={t("tasks.fieldEndTime")}
                             value={editEndTime}
                             onChange={(e) => setEditEndTime(e.target.value)}
                             className="min-h-[36px] rounded-lg border px-2 text-xs"
@@ -734,7 +762,7 @@ export function AiDailyPlannerPanel({
                             className="min-h-[36px] rounded-lg px-3 text-xs font-semibold"
                             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                           >
-                            Save
+                            {t("common.save")}
                           </button>
                           <button
                             type="button"
@@ -742,7 +770,7 @@ export function AiDailyPlannerPanel({
                             className="min-h-[36px] rounded-lg border px-3 text-xs font-semibold"
                             style={{ borderColor: "var(--border-subtle)" }}
                           >
-                            Cancel
+                            {t("common.cancel")}
                           </button>
                         </div>
                       )}
@@ -777,7 +805,7 @@ export function AiDailyPlannerPanel({
                           setEditStartTime(item.plannedStartTime);
                           setEditEndTime(item.plannedEndTime);
                         }}
-                        aria-label={`Edit time for ${item.title}`}
+                        aria-label={`${t("common.edit")} ${item.title}`}
                         className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border"
                         style={{ borderColor: "var(--border-subtle)" }}
                       >
@@ -795,7 +823,7 @@ export function AiDailyPlannerPanel({
                         }}
                       >
                         {item.accepted ? <Check className="h-3 w-3" aria-hidden="true" /> : <X className="h-3 w-3" aria-hidden="true" />}
-                        {item.accepted ? "Accepted" : "Rejected"}
+                        {item.accepted ? t("planner.accepted") : t("planner.rejected")}
                       </button>
                     </div>
                   </div>

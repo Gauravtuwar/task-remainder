@@ -14,8 +14,8 @@ import type {
   TaskVerificationMethod,
 } from "@/types/seasona";
 import { useSeasona } from "./SeasonaProvider";
-import { findOverlappingTasks, getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
-import { translateCategoryName, translatePriorityLabel } from "@/lib/i18n";
+import { findOverlappingTasks, formatTimeDisplay, getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
+import { formatLocalizedDate, formatLocalizedNumber, translateCategoryName, translatePriorityLabel } from "@/lib/i18n";
 
 const CATEGORIES: TaskCategoryName[] = [
   "Personal",
@@ -36,14 +36,14 @@ const PRIORITIES: Array<{ value: TaskPriority; label: string }> = [
 ];
 
 const REMINDER_PRESETS = [
-  { value: "none", label: "No reminder" },
-  { value: "0", label: "At task time" },
-  { value: "5", label: "5 minutes before" },
-  { value: "10", label: "10 minutes before" },
-  { value: "15", label: "15 minutes before" },
-  { value: "30", label: "30 minutes before" },
-  { value: "60", label: "1 hour before" },
-  { value: "custom", label: "Custom minutes before" },
+  { value: "none", key: "tasks.remPresetNone" },
+  { value: "0", key: "tasks.remPresetAtTime" },
+  { value: "5", key: "tasks.remPreset5" },
+  { value: "10", key: "tasks.remPreset10" },
+  { value: "15", key: "tasks.remPreset15" },
+  { value: "30", key: "tasks.remPreset30" },
+  { value: "60", key: "tasks.remPreset60" },
+  { value: "custom", key: "tasks.remPresetCustom" },
 ];
 
 export function TaskFormModal(props: {
@@ -72,7 +72,7 @@ function TaskFormModalInner({
   onSaved: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const { user, showToast, language, t } = useSeasona();
+  const { user, showToast, language, locale, t } = useSeasona();
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = defaultDate || getTodayDateString(tz);
 
@@ -189,7 +189,7 @@ function TaskFormModalInner({
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      showToast("Voice dictation is not supported in this browser.");
+      showToast(t("tasks.voiceDictateUnsupported"));
       return;
     }
 
@@ -203,7 +203,7 @@ function TaskFormModalInner({
     };
 
     const rec = new SpeechRec() as RecInstance;
-    rec.lang = "en-US";
+    rec.lang = locale;
     rec.interimResults = false;
     setListening(true);
     rec.onresult = (event) => {
@@ -351,7 +351,7 @@ function TaskFormModalInner({
               <button
                 type="button"
                 onClick={handleVoiceInput}
-                aria-label="Dictate task title by voice"
+                aria-label={t("tasks.voiceDictateAria")}
                 className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold"
                 style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
               >
@@ -473,7 +473,7 @@ function TaskFormModalInner({
             </div>
             <div>
               <label htmlFor="task-verification" className="mb-1 block text-sm font-semibold">
-                Completion verification
+                {t("tasks.verificationLabel")}
               </label>
               <select
                 id="task-verification"
@@ -482,10 +482,10 @@ function TaskFormModalInner({
                 className="min-h-[44px] w-full rounded-xl border px-3 py-2 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="manual">Manual confirmation</option>
-                <option value="activity_timer">Digital activity timer</option>
-                <option value="attachment">File attachment proof</option>
-                <option value="note">Completion reflection note</option>
+                <option value="manual">{t("tasks.verifyManual")}</option>
+                <option value="activity_timer">{t("tasks.verifyTimer")}</option>
+                <option value="attachment">{t("tasks.verifyAttachment")}</option>
+                <option value="note">{t("tasks.verifyNote")}</option>
               </select>
             </div>
           </div>
@@ -493,7 +493,7 @@ function TaskFormModalInner({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="task-activity-type" className="mb-1 block text-sm font-semibold">
-                Digital activity (optional)
+                {t("tasks.activityTypeOptLabel")}
               </label>
               <select
                 id="task-activity-type"
@@ -508,21 +508,21 @@ function TaskFormModalInner({
                 className="min-h-[44px] w-full rounded-xl border px-3 py-2 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               >
-                <option value="">None (Standard task)</option>
-                <option value="assignment">Completing Assignment</option>
-                <option value="document">Creating / Submitting Document</option>
-                <option value="lecture">Watching Educational Lecture</option>
-                <option value="course">Watching Online Course</option>
-                <option value="study_research">Studying &amp; Researching</option>
-                <option value="coding">Coding &amp; Programming</option>
-                <option value="project_presentation">Project &amp; Presentation</option>
-                <option value="entertainment">Movie / Entertainment</option>
+                <option value="">{t("tasks.activityNoneOption")}</option>
+                <option value="assignment">{t("activity.opt_assignment")}</option>
+                <option value="document">{t("activity.opt_document")}</option>
+                <option value="lecture">{t("activity.opt_lecture")}</option>
+                <option value="course">{t("activity.opt_course")}</option>
+                <option value="study_research">{t("activity.opt_study_research")}</option>
+                <option value="coding">{t("activity.opt_coding")}</option>
+                <option value="project_presentation">{t("activity.opt_project_presentation")}</option>
+                <option value="entertainment">{t("activity.opt_entertainment")}</option>
               </select>
             </div>
             {(activityType || verificationMethod === "activity_timer") && (
               <div>
                 <label htmlFor="task-duration-min" className="mb-1 block text-sm font-semibold">
-                  Target timer (minutes)
+                  {t("tasks.targetTimerLabel")}
                 </label>
                 <input
                   id="task-duration-min"
@@ -541,7 +541,7 @@ function TaskFormModalInner({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="task-reminder" className="mb-1 block text-sm font-semibold">
-                Smart reminder
+                {t("tasks.fieldReminder")}
               </label>
               <select
                 id="task-reminder"
@@ -552,14 +552,14 @@ function TaskFormModalInner({
               >
                 {REMINDER_PRESETS.map((r) => (
                   <option key={r.value} value={r.value}>
-                    {r.label}
+                    {t(r.key)}
                   </option>
                 ))}
               </select>
               {reminderPreset === "custom" && (
                 <div className="mt-2">
                   <label htmlFor="custom-rem-min" className="text-xs font-medium">
-                    Minutes before task
+                    {t("tasks.customMinutesBefore")}
                   </label>
                   <input
                     id="custom-rem-min"
@@ -578,7 +578,7 @@ function TaskFormModalInner({
             {!initialTask ? (
               <div>
                 <label htmlFor="task-repeat" className="mb-1 block text-sm font-semibold">
-                  Repeat schedule
+                  {t("tasks.fieldRepeat")}
                 </label>
                 <select
                   id="task-repeat"
@@ -589,20 +589,20 @@ function TaskFormModalInner({
                   className="min-h-[44px] w-full rounded-xl border px-3 py-2 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
-                  <option value="none">Does not repeat</option>
-                  <option value="daily">Every day</option>
-                  <option value="weekdays">Every weekday (Mon–Fri)</option>
-                  <option value="weekends">Every weekend (Sat–Sun)</option>
-                  <option value="weekly">Every week</option>
-                  <option value="monthly">Every month</option>
-                  <option value="yearly">Every year</option>
-                  <option value="custom">Custom interval (days)</option>
+                  <option value="none">{t("tasks.noRepeat")}</option>
+                  <option value="daily">{t("tasks.repeatDaily")}</option>
+                  <option value="weekdays">{t("tasks.repeatWeekdays")}</option>
+                  <option value="weekends">{t("tasks.repeatWeekends")}</option>
+                  <option value="weekly">{t("tasks.repeatWeekly")}</option>
+                  <option value="monthly">{t("tasks.repeatMonthly")}</option>
+                  <option value="yearly">{t("tasks.repeatYearly")}</option>
+                  <option value="custom">{t("tasks.repeatCustom")}</option>
                 </select>
               </div>
             ) : initialTask.recurringRuleId ? (
               <div>
                 <label htmlFor="edit-scope" className="mb-1 block text-sm font-semibold">
-                  Recurring edit scope
+                  {t("tasks.editScopeLabel")}
                 </label>
                 <select
                   id="edit-scope"
@@ -611,9 +611,9 @@ function TaskFormModalInner({
                   className="min-h-[44px] w-full rounded-xl border px-3 py-2 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
-                  <option value="this_only">Only this occurrence</option>
-                  <option value="this_and_future">This and future occurrences</option>
-                  <option value="entire_series">Entire recurring series</option>
+                  <option value="this_only">{t("tasks.scopeThis")}</option>
+                  <option value="this_and_future">{t("tasks.scopeFuture")}</option>
+                  <option value="entire_series">{t("tasks.scopeSeries")}</option>
                 </select>
               </div>
             ) : null}
@@ -626,7 +626,7 @@ function TaskFormModalInner({
             >
               <div>
                 <label htmlFor="repeat-interval" className="mb-1 block text-xs font-semibold">
-                  Repeat every (interval)
+                  {t("tasks.repeatInterval")}
                 </label>
                 <input
                   id="repeat-interval"
@@ -641,7 +641,7 @@ function TaskFormModalInner({
               </div>
               <div>
                 <label htmlFor="repeat-end" className="mb-1 block text-xs font-semibold">
-                  End date (optional)
+                  {t("tasks.repeatEndDate")}
                 </label>
                 <input
                   id="repeat-end"
@@ -657,14 +657,14 @@ function TaskFormModalInner({
 
           <div>
             <label htmlFor="task-desc" className="mb-1 block text-sm font-semibold">
-              Description
+              {t("tasks.fieldDescription")}
             </label>
             <textarea
               id="task-desc"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Helpful details or checklist steps..."
+              placeholder={t("tasks.descPlaceholder")}
               className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
@@ -672,14 +672,14 @@ function TaskFormModalInner({
 
           <div>
             <label htmlFor="task-notes" className="mb-1 block text-sm font-semibold">
-              Personal notes
+              {t("tasks.fieldNotes")}
             </label>
             <textarea
               id="task-notes"
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Extra context, phone numbers, or reminders..."
+              placeholder={t("tasks.notesPlaceholder")}
               className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
@@ -694,7 +694,7 @@ function TaskFormModalInner({
                 className="h-4 w-4 rounded"
                 style={{ accentColor: "var(--accent)" }}
               />
-              Mark as Break / Rest reminder
+              {t("tasks.markAsBreak")}
             </label>
 
             <div>
@@ -704,7 +704,7 @@ function TaskFormModalInner({
                 style={{ borderColor: "var(--border-subtle)" }}
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                {uploading ? "Uploading..." : attachmentName ? attachmentName : "Attach file (max 5MB)"}
+                {uploading ? t("tasks.uploading") : attachmentName ? attachmentName : t("tasks.attachFile")}
               </label>
               <input
                 id="task-attachment"
@@ -727,25 +727,25 @@ function TaskFormModalInner({
               borderColor: "var(--border-subtle)",
             }}
           >
-            Schedule conflict notice: overlaps with{" "}
-            <strong>
-              {timeOverlaps.map((o) => `${o.title} (${o.startTime})`).join(", ")}
-            </strong>
-            . You can still save if this overlap is intentional.
+            {t("tasks.overlapNotice", {
+              list: timeOverlaps
+                .map((o) => `${o.title} (${formatTimeDisplay(o.startTime, locale)})`)
+                .join(", "),
+            })}
           </div>
         )}
 
         {history.length > 0 && (
           <details className="mt-4 rounded-xl border px-3.5 py-2 text-xs" style={{ borderColor: "var(--border-subtle)" }}>
             <summary className="cursor-pointer font-semibold">
-              Task history ({history.length})
+              {t("tasks.taskHistory", { count: formatLocalizedNumber(language, history.length) })}
             </summary>
             <ul className="mt-2 space-y-1" style={{ color: "var(--text-secondary)" }}>
               {history.slice(0, 8).map((h) => (
                 <li key={h.id}>
                   <strong className="capitalize">{h.action}</strong> — {h.details || h.newDate}{" "}
                   <span style={{ color: "var(--text-muted)" }}>
-                    ({new Date(h.createdAt).toLocaleString()})
+                    ({formatLocalizedDate(language, h.createdAt, { dateStyle: "short", timeStyle: "short" })})
                   </span>
                 </li>
               ))}

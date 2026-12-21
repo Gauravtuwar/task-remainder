@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { readResponseJson } from "@/lib/http";
+import { useSeasona } from "./SeasonaProvider";
 
 export function ResetPasswordForm({ token }: { token: string | null }) {
+  const { t } = useSeasona();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -14,7 +16,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(
-    token ? null : "Missing password reset token. Please request a new reset link.",
+    token ? null : t("auth.missingTokenErr"),
   );
 
   useEffect(() => {
@@ -33,7 +35,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
           setTokenValid(true);
         } else {
           setTokenValid(false);
-          setError(d?.error || "This password reset link is invalid or has expired.");
+          setError(d?.error || t("auth.invalidTokenErr"));
         }
       })
       .catch(() => {
@@ -45,13 +47,13 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setError(t("auth.pwMismatchErr"));
       return;
     }
 
@@ -83,7 +85,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
     return (
       <div className="mt-6 flex items-center gap-2 text-sm" style={{ color: "var(--text-secondary)" }}>
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Verifying your reset link...
+        {t("auth.verifyingResetLink")}
       </div>
     );
   }
@@ -117,17 +119,17 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl px-5 py-3 text-base font-semibold"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            Sign in with new password
+            {t("auth.signInNewPw")}
           </Link>
         </div>
       ) : tokenValid ? (
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
             <label htmlFor="reset-pw" className="mb-1 block text-sm font-semibold">
-              New Password
+              {t("settings.newPassword")}
             </label>
             <p className="mb-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-              At least 8 characters with uppercase, lowercase, number, and special character.
+              {t("auth.newPwRequirements")}
             </p>
             <div className="relative">
               <input
@@ -160,7 +162,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
 
           <div>
             <label htmlFor="reset-confirm" className="mb-1 block text-sm font-semibold">
-              Confirm New Password
+              {t("settings.confirmNewPassword")}
             </label>
             <input
               id="reset-confirm"
@@ -182,7 +184,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {loading ? "Updating password..." : "Reset Password"}
+            {loading ? t("auth.resetPwSubmitting") : t("auth.resetPwSubmit")}
           </button>
         </form>
       ) : (
@@ -192,7 +194,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            Request a new reset link
+            {t("auth.sendResetBtn")}
           </Link>
         </div>
       )}

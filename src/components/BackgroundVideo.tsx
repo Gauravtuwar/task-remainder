@@ -6,6 +6,8 @@ import { Pause, Play, VideoOff } from "lucide-react";
 import type { SeasonId } from "@/types/seasona";
 import { SEASON_THEMES } from "@/lib/seasons";
 
+import { useSeasona } from "./SeasonaProvider";
+
 export function BackgroundVideo({
   season,
   reducedMotion,
@@ -14,6 +16,7 @@ export function BackgroundVideo({
   reducedMotion: boolean;
 }) {
   const pathname = usePathname();
+  const { t } = useSeasona();
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [prefersReduced, setPrefersReduced] = useState(false);
@@ -105,7 +108,7 @@ export function BackgroundVideo({
             <button
               type="button"
               onClick={() => setPaused((p) => !p)}
-              aria-label={paused ? "Play background video" : "Pause background video"}
+              aria-label={paused ? t("common.playVideo") : t("common.pauseVideo")}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md"
               style={{
                 backgroundColor: "var(--bg-nav)",
@@ -116,12 +119,12 @@ export function BackgroundVideo({
               {paused ? (
                 <>
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Play video
+                  {t("common.playVideo")}
                 </>
               ) : (
                 <>
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                  Pause video
+                  {t("common.pauseVideo")}
                 </>
               )}
             </button>
@@ -129,7 +132,7 @@ export function BackgroundVideo({
           <button
             type="button"
             onClick={() => setHidden((h) => !h)}
-            aria-label={hidden ? "Show background video" : "Hide background video"}
+            aria-label={hidden ? t("common.showVideo") : t("common.hide")}
             className="inline-flex min-h-[36px] items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md"
             style={{
               backgroundColor: "var(--bg-nav)",
@@ -138,7 +141,7 @@ export function BackgroundVideo({
             }}
           >
             <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-            {hidden ? "Show video" : "Hide"}
+            {hidden ? t("common.showVideo") : t("common.hide")}
           </button>
         </div>
       )}

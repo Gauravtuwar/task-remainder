@@ -7,12 +7,13 @@ import type { DailyNoteRecord } from "@/types/seasona";
 import { AppShell } from "@/components/AppShell";
 import { useSeasona } from "@/components/SeasonaProvider";
 import { getTodayDateString } from "@/lib/dates";
+import { formatLocalizedDate } from "@/lib/i18n";
 
 const MOODS = ["calm", "focused", "grateful", "energized", "reflective"];
 
 export default function NotesPage() {
   const router = useRouter();
-  const { user, showToast, t } = useSeasona();
+  const { user, showToast, language, t } = useSeasona();
   const tz = user?.profile.timezone || "UTC";
   const today = getTodayDateString(tz);
 
@@ -57,7 +58,7 @@ export default function NotesPage() {
       if (res.ok) {
         setTitle("");
         setContent("");
-        showToast("Note saved.");
+        showToast(t("notes.savedToast"));
         loadNotes();
       }
     } finally {
@@ -76,7 +77,7 @@ export default function NotesPage() {
 
   const handleDelete = async (id: string) => {
     await fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
-    showToast("Note deleted.");
+    showToast(t("notes.deletedToast"));
     loadNotes();
   };
 
@@ -96,14 +97,14 @@ export default function NotesPage() {
           <search className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4" style={{ color: "var(--text-muted)" }} aria-hidden="true" />
             <label htmlFor="notes-search" className="visually-hidden">
-              Search notes
+              {t("notes.searchPlaceholder")}
             </label>
             <input
               id="notes-search"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search notes..."
+              placeholder={t("notes.searchPlaceholder")}
               className="min-h-[44px] w-full rounded-xl border pl-10 pr-3 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
@@ -118,7 +119,7 @@ export default function NotesPage() {
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="sm:col-span-2">
               <label htmlFor="note-title" className="mb-1 block text-xs font-semibold">
-                Title
+                {t("tasks.fieldTitle")}
               </label>
               <input
                 id="note-title"
@@ -126,14 +127,14 @@ export default function NotesPage() {
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Weekend shopping ideas"
+                placeholder={t("notes.titlePlaceholder")}
                 className="min-h-[44px] w-full rounded-xl border px-3.5 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               />
             </div>
             <div>
               <label htmlFor="note-date" className="mb-1 block text-xs font-semibold">
-                Date
+                {t("notes.dateLabel")}
               </label>
               <input
                 id="note-date"
@@ -146,7 +147,7 @@ export default function NotesPage() {
             </div>
             <div>
               <label htmlFor="note-mood" className="mb-1 block text-xs font-semibold">
-                Mood
+                {t("notes.moodLabel")}
               </label>
               <select
                 id="note-mood"
@@ -157,7 +158,7 @@ export default function NotesPage() {
               >
                 {MOODS.map((m) => (
                   <option key={m} value={m}>
-                    {m}
+                    {t(`notes.mood_${m}`)}
                   </option>
                 ))}
               </select>
@@ -166,7 +167,7 @@ export default function NotesPage() {
 
           <div>
             <label htmlFor="note-content" className="mb-1 block text-xs font-semibold">
-              Note
+              {t("notes.noteLabel")}
             </label>
             <textarea
               id="note-content"
@@ -174,7 +175,7 @@ export default function NotesPage() {
               required
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="Write anything you want to remember..."
+              placeholder={t("notes.notePlaceholder")}
               className="w-full rounded-xl border p-3.5 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
@@ -187,7 +188,7 @@ export default function NotesPage() {
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            {saving ? "Saving..." : "Save Note"}
+            {saving ? t("common.saving") : t("notes.saveNoteBtn")}
           </button>
         </form>
 
@@ -196,9 +197,9 @@ export default function NotesPage() {
             className="rounded-2xl border p-10 text-center"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
-            <p className="text-base font-bold">No notes saved yet</p>
+            <p className="text-base font-bold">{t("notes.emptyTitle")}</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-              Write a quick note above to keep reminders and ideas organized.
+              {t("notes.emptyDesc")}
             </p>
           </div>
         ) : (
@@ -220,7 +221,7 @@ export default function NotesPage() {
                       <button
                         type="button"
                         onClick={() => togglePin(n)}
-                        aria-label={n.isPinned ? "Unpin note" : "Pin note"}
+                        aria-label={n.isPinned ? t("notes.unpinNoteAria") : t("notes.pinNoteAria")}
                         className="rounded-lg p-1.5 hover:opacity-80"
                         style={{ color: n.isPinned ? "var(--accent)" : "var(--text-muted)" }}
                       >
@@ -229,7 +230,7 @@ export default function NotesPage() {
                       <button
                         type="button"
                         onClick={() => handleDelete(n.id)}
-                        aria-label={`Delete note ${n.title}`}
+                        aria-label={`${t("common.delete")} ${n.title}`}
                         className="rounded-lg p-1.5 text-red-700 hover:bg-red-50"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -241,8 +242,8 @@ export default function NotesPage() {
                   </p>
                 </div>
                 <div className="mt-4 flex items-center justify-between text-xs" style={{ color: "var(--text-muted)" }}>
-                  <span>{n.noteDate}</span>
-                  <span className="capitalize">{n.mood}</span>
+                  <span>{formatLocalizedDate(language, n.noteDate, { dateStyle: "medium" })}</span>
+                  <span className="capitalize">{t(`notes.mood_${n.mood}`)}</span>
                 </div>
               </article>
             ))}

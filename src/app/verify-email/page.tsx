@@ -14,7 +14,7 @@ function VerifyEmailInner() {
   const queryStatus = params.get("status");
   const queryReason = params.get("reason");
   const queryEmail = params.get("email") || "";
-  const { user, refreshUser } = useSeasona();
+  const { user, refreshUser, t } = useSeasona();
 
   const [status, setStatus] = useState<"idle" | "verifying" | "verified" | "error">(
     queryStatus === "verified"
@@ -147,21 +147,21 @@ function VerifyEmailInner() {
 
           <h1 className="mt-4 text-2xl font-bold">
             {status === "verifying"
-              ? "Verifying your email..."
+              ? t("auth.verifyTitleVerifying")
               : status === "error"
-                ? "Verification link invalid or expired"
+                ? t("auth.verifyTitleError")
                 : isVerified
-                  ? "Email verified successfully"
-                  : "Verify Your Email Address"}
+                  ? t("auth.verifyTitleVerified")
+                  : t("auth.verifyTitleIdle")}
           </h1>
 
           <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
             {status === "verifying"
-              ? "Please wait while we verify your TASKER account."
+              ? t("auth.verifyWaitDesc")
               : message ||
                 (isVerified
-                  ? "Your account is now active."
-                  : "Enter your email address below to request a new 24-hour verification email.")}
+                  ? t("auth.verifyActiveDesc")
+                  : t("auth.verifyEnterEmailDesc"))}
           </p>
 
           {resendNotice && (
@@ -185,7 +185,7 @@ function VerifyEmailInner() {
                 borderColor: "var(--border-subtle)",
               }}
             >
-              <p className="font-semibold">Local Verification Link:</p>
+              <p className="font-semibold">{t("auth.localVerifyLink")}</p>
               <a
                 href={previewUrl}
                 className="mt-1 block break-all font-bold underline"
@@ -201,7 +201,7 @@ function VerifyEmailInner() {
               {!user && (
                 <div>
                   <label htmlFor="resend-email" className="mb-1 block text-xs font-semibold">
-                    Email address
+                    {t("auth.emailLabel")}
                   </label>
                   <input
                     id="resend-email"
@@ -225,7 +225,7 @@ function VerifyEmailInner() {
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
                 {resending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                {resending ? "Sending..." : "Resend Verification Email"}
+                {resending ? t("auth.sendingBtn") : t("auth.resendVerifyBtn")}
               </button>
             </form>
           )}
@@ -237,7 +237,7 @@ function VerifyEmailInner() {
                 className="inline-flex min-h-[46px] w-full items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
-                {user ? "Go to Dashboard" : "Continue to Login"}
+                {user ? t("auth.goToDashboard") : t("auth.continueLogin")}
               </Link>
             ) : (
               <Link
@@ -245,7 +245,7 @@ function VerifyEmailInner() {
                 className="inline-flex min-h-[46px] items-center rounded-xl border px-5 py-2.5 text-sm font-semibold"
                 style={{ borderColor: "var(--border-strong)" }}
               >
-                Continue to Login
+                {t("auth.continueLogin")}
               </Link>
             )}
           </div>

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CalendarClock, X } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
-import { findOverlappingTasks } from "@/lib/dates";
+import { findOverlappingTasks, formatReadableDate, formatTimeDisplay } from "@/lib/dates";
 import { useSeasona } from "./SeasonaProvider";
 
 export function RescheduleModal({
@@ -20,7 +20,7 @@ export function RescheduleModal({
   onSaved: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const { showToast } = useSeasona();
+  const { showToast, locale, t } = useSeasona();
   const [date, setDate] = useState(task.scheduledDate);
   const [startTime, setStartTime] = useState(task.startTime || "");
   const [endTime, setEndTime] = useState(task.endTime || "");
@@ -82,7 +82,12 @@ export function RescheduleModal({
         const d = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(d.error || "Could not reschedule task.");
       }
-      showToast(`Rescheduled "${task.title}" to ${date}.`);
+      showToast(
+        t("tasks.rescheduledToast", {
+          title: task.title,
+          date: formatReadableDate(date, locale),
+        }),
+      );
       onSaved();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to reschedule.");
@@ -114,7 +119,7 @@ export function RescheduleModal({
             </div>
             <div>
               <h1 id="reschedule-title" className="text-lg font-bold">
-                Reschedule Task
+                {t("tasks.rescheduleTitle")}
               </h1>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {task.title}
@@ -124,7 +129,7 @@ export function RescheduleModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close reschedule dialog"
+            aria-label={t("common.close")}
             className="rounded-lg p-2 hover:opacity-80"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -134,7 +139,7 @@ export function RescheduleModal({
         <div className="mt-5 space-y-4">
           <div>
             <label htmlFor="reschedule-date" className="mb-1 block text-sm font-semibold">
-              New date
+              {t("tasks.newDateLabel")}
             </label>
             <input
               id="reschedule-date"
@@ -151,7 +156,7 @@ export function RescheduleModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="reschedule-start" className="mb-1 block text-sm font-semibold">
-                Start time
+                {t("tasks.fieldStartTime")}
               </label>
               <input
                 id="reschedule-start"
@@ -164,7 +169,7 @@ export function RescheduleModal({
             </div>
             <div>
               <label htmlFor="reschedule-end" className="mb-1 block text-sm font-semibold">
-                End time
+                {t("tasks.fieldEndTime")}
               </label>
               <input
                 id="reschedule-end"
@@ -188,7 +193,11 @@ export function RescheduleModal({
               borderColor: "var(--border-subtle)",
             }}
           >
-            Overlaps with {timeOverlaps.map((o) => `${o.title} (${o.startTime})`).join(", ")}. You may still save.
+            {t("tasks.rescheduleOverlap", {
+              list: timeOverlaps
+                .map((o) => `${o.title} (${formatTimeDisplay(o.startTime, locale)})`)
+                .join(", "),
+            })}
           </p>
         )}
 
@@ -205,7 +214,7 @@ export function RescheduleModal({
             className="min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
@@ -213,7 +222,7 @@ export function RescheduleModal({
             className="min-h-[44px] rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-60"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            {saving ? "Updating..." : "Save new time"}
+            {saving ? t("tasks.updatingBtn") : t("tasks.saveNewTimeBtn")}
           </button>
         </div>
       </form>

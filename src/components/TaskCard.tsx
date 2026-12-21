@@ -304,10 +304,10 @@ export function TaskCard({
               disabled={busy}
               className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold hover:opacity-80"
               style={{ borderColor: "var(--border-subtle)", color: "var(--accent)" }}
-              title="Track digital activity timer"
+              title={t("tasks.trackActivityTitle")}
             >
               <Play className="h-3 w-3" aria-hidden="true" />
-              Timer
+              {t("tasks.trackActivity")}
             </button>
           )}
           {!completed && (
@@ -360,7 +360,7 @@ export function TaskCard({
           <button
             type="button"
             onClick={() => onEdit(task)}
-            aria-label={`Edit ${task.title}`}
+            aria-label={`${t("common.edit")} ${task.title}`}
             className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border hover:opacity-80"
             style={{ borderColor: "var(--border-subtle)" }}
           >
@@ -371,7 +371,7 @@ export function TaskCard({
             type="button"
             onClick={() => handleDelete("this_only")}
             disabled={busy}
-            aria-label={`Delete ${task.title}`}
+            aria-label={`${t("common.delete")} ${task.title}`}
             className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border text-red-700 hover:bg-red-50"
             style={{ borderColor: "var(--border-subtle)" }}
           >
@@ -384,9 +384,9 @@ export function TaskCard({
               disabled={busy}
               className="rounded-lg border px-2 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
               style={{ borderColor: "var(--border-subtle)" }}
-              title="Delete entire recurring series"
+              title={t("tasks.deleteSeriesTitle")}
             >
-              Delete series
+              {t("tasks.deleteSeries")}
             </button>
           )}
         </div>
@@ -404,7 +404,7 @@ export function TaskCard({
             type="text"
             value={verifyNote}
             onChange={(e) => setVerifyNote(e.target.value)}
-            placeholder="Optional completion note..."
+            placeholder={t("tasks.optionalNotePlaceholder")}
             className="min-h-[36px] flex-1 rounded-lg border px-2.5 text-xs"
             style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
           />

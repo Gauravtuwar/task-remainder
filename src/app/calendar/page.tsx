@@ -31,7 +31,12 @@ import {
   getTodayDateString,
   resolveDeviceTimeZone,
 } from "@/lib/dates";
-import { translateDayName } from "@/lib/i18n";
+import {
+  formatLocalizedDate,
+  translateCategoryName,
+  translateDayName,
+  translatePriorityLabel,
+} from "@/lib/i18n";
 
 type CalView = "month" | "week" | "day" | "agenda";
 
@@ -74,8 +79,8 @@ function CalendarPageInner() {
     const err = params.get("integrationError");
     const ok = params.get("integrationSuccess");
     if (err) showToast(err);
-    if (ok === "google") showToast("Google Calendar connected.");
-  }, [params, showToast]);
+    if (ok === "google") showToast(t("calendar.googleConnectedToast"));
+  }, [params, showToast, t]);
 
   const loadData = useCallback(async () => {
     const [tRes, iRes] = await Promise.all([
@@ -124,7 +129,7 @@ function CalendarPageInner() {
       body: JSON.stringify({ action: "reschedule", scheduledDate: targetDate }),
     });
     if (res.ok) {
-      showToast(`Moved "${task.title}" to ${targetDate}.`);
+      showToast(t("tasks.rescheduledToast", { title: task.title, date: formatReadableDate(targetDate, locale) }));
       loadData();
       refreshNotifications();
     }
@@ -551,40 +556,42 @@ function CalendarPageInner() {
                 className="text-xs font-semibold underline"
                 style={{ color: "var(--accent)" }}
               >
-                + Add task to this day
+                + {t("dashboard.addTaskBtn")}
               </button>
             </div>
             {(tasksByDate.get(cursorDate) || []).length === 0 ? (
               <p className="py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-                No events scheduled for {cursorDate}.
+                {t("calendar.noAgendaEvents")}
               </p>
             ) : (
               <ul className="mt-4 space-y-2.5">
-                {(tasksByDate.get(cursorDate) || []).map((t) => (
-                  <li key={t.id}>
+                {(tasksByDate.get(cursorDate) || []).map((task) => (
+                  <li key={task.id}>
                     <button
                       type="button"
                       onClick={() => {
-                        setEditingTask(t);
+                        setEditingTask(task);
                         setModalOpen(true);
                       }}
                       className="flex w-full items-center justify-between rounded-xl border p-3.5 text-left"
                       style={{
                         borderColor: "var(--border-subtle)",
                         borderLeftWidth: "5px",
-                        borderLeftColor: CATEGORY_COLORS[t.categoryName] || "var(--accent)",
+                        borderLeftColor: CATEGORY_COLORS[task.categoryName] || "var(--accent)",
                       }}
                     >
                       <div>
-                        <p className={`text-sm font-bold ${t.status === "completed" ? "line-through opacity-60" : ""}`}>
-                          {t.title}
+                        <p className={`text-sm font-bold ${task.status === "completed" ? "line-through opacity-60" : ""}`}>
+                          {task.title}
                         </p>
                         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                          {t.startTime ? formatTimeDisplay(t.startTime) : "Anytime"} · {t.categoryName} · {t.priority}
+                          {task.startTime ? formatTimeDisplay(task.startTime, locale) : t("common.anytime")} ·{" "}
+                          {translateCategoryName(language, task.categoryName)} ·{" "}
+                          {translatePriorityLabel(language, task.priority)}
                         </p>
                       </div>
                       <span className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                        Edit
+                        {t("common.edit")}
                       </span>
                     </button>
                   </li>
@@ -599,33 +606,35 @@ function CalendarPageInner() {
             className="rounded-2xl border p-5"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
-            <h3 className="text-base font-bold">Upcoming Agenda</h3>
+            <h3 className="text-base font-bold">{t("calendar.agendaTitle")}</h3>
             {tasks.length === 0 ? (
               <p className="py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-                No scheduled events yet.
+                {t("calendar.noAgendaEvents")}
               </p>
             ) : (
               <ul className="mt-4 divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-                {tasks.slice(0, 40).map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                {tasks.slice(0, 40).map((task) => (
+                  <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <div>
-                      <p className={`text-sm font-semibold ${t.status === "completed" ? "line-through opacity-60" : ""}`}>
-                        {t.title}
+                      <p className={`text-sm font-semibold ${task.status === "completed" ? "line-through opacity-60" : ""}`}>
+                        {task.title}
                       </p>
                       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                        {t.scheduledDate} · {t.startTime ? formatTimeDisplay(t.startTime) : "Anytime"} · {t.categoryName}
+                        {formatReadableDate(task.scheduledDate, locale)} ·{" "}
+                        {task.startTime ? formatTimeDisplay(task.startTime, locale) : t("common.anytime")} ·{" "}
+                        {translateCategoryName(language, task.categoryName)}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
-                        setEditingTask(t);
+                        setEditingTask(task);
                         setModalOpen(true);
                       }}
                       className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      View / Edit
+                      {t("common.viewEdit")}
                     </button>
                   </li>
                 ))}
@@ -641,9 +650,9 @@ function CalendarPageInner() {
         >
           {/* ICS Import/Export */}
           <div>
-            <h2 className="text-base font-bold">.ICS Export &amp; Import</h2>
+            <h2 className="text-base font-bold">{t("calendar.icsTitle")}</h2>
             <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              Standard iCalendar (.ics) compatible with Apple Calendar, Outlook, and Google Calendar.
+              {t("calendar.icsDesc")}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <a
@@ -652,7 +661,7 @@ function CalendarPageInner() {
                 style={{ borderColor: "var(--border-strong)" }}
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                Export .ics
+                {t("calendar.exportIcs")}
               </a>
               <label
                 htmlFor="ics-import-input"
@@ -660,7 +669,7 @@ function CalendarPageInner() {
                 style={{ borderColor: "var(--border-strong)" }}
               >
                 <Upload className="h-4 w-4" aria-hidden="true" />
-                Import .ics
+                {t("calendar.importIcs")}
               </label>
               <input
                 id="ics-import-input"
@@ -674,16 +683,16 @@ function CalendarPageInner() {
 
           {/* Apple Calendar Subscription Feed */}
           <div>
-            <h2 className="text-base font-bold">Apple Calendar Subscription</h2>
+            <h2 className="text-base font-bold">{t("calendar.appleTitle")}</h2>
             <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              Subscribe to your personal read-only TASKER calendar feed inside Apple Calendar (File &rarr; New Calendar Subscription).
+              {t("calendar.appleDesc")}
             </p>
             {integrations?.apple.feedUrl ? (
               <div className="mt-3 flex items-center gap-2">
                 <input
                   type="text"
                   readOnly
-                  aria-label="Apple Calendar ICS subscription URL"
+                  aria-label={t("calendar.appleTitle")}
                   value={integrations.apple.feedUrl}
                   className="min-h-[40px] flex-1 rounded-xl border px-3 text-xs"
                   style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}
@@ -692,32 +701,41 @@ function CalendarPageInner() {
                   type="button"
                   onClick={() => {
                     navigator.clipboard.writeText(integrations.apple.feedUrl || "");
-                    showToast("Subscription URL copied.");
+                    showToast(t("calendar.subscriptionCopiedToast"));
                   }}
-                  aria-label="Copy Apple Calendar URL"
+                  aria-label={t("common.copy")}
                   className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border px-3 text-xs font-semibold"
                   style={{ borderColor: "var(--border-strong)" }}
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  Copy
+                  {t("common.copy")}
                 </button>
               </div>
             ) : (
               <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                Loading feed URL...
+                {t("common.loading")}
               </p>
             )}
           </div>
 
           {/* Google Calendar OAuth */}
           <div>
-            <h2 className="text-base font-bold">Google Calendar Sync</h2>
+            <h2 className="text-base font-bold">{t("calendar.googleTitle")}</h2>
             <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
               {integrations?.google.status === "connected"
-                ? `Connected${integrations.google.lastSyncedAt ? ` · Last synced ${new Date(integrations.google.lastSyncedAt).toLocaleString()}` : ""}`
+                ? `${t("calendar.googleConnectedStatus")}${
+                    integrations.google.lastSyncedAt
+                      ? ` · ${t("calendar.googleLastSynced", {
+                          time: formatLocalizedDate(language, integrations.google.lastSyncedAt, {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          }),
+                        })}`
+                      : ""
+                  }`
                 : integrations?.googleConfigured
-                  ? "Authorize TASKER to push pending tasks to your primary Google Calendar."
-                  : "Requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local to authorize."}
+                  ? t("calendar.googleConnectDesc")
+                  : t("calendar.googleUnconfiguredDesc")}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {integrations?.google.status === "connected" ? (
@@ -730,19 +748,19 @@ function CalendarPageInner() {
                     style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} aria-hidden="true" />
-                    Sync Now
+                    {t("common.syncNow")}
                   </button>
                   <button
                     type="button"
                     onClick={async () => {
                       await fetch("/api/integrations/calendar?provider=google", { method: "DELETE" });
-                      showToast("Google Calendar disconnected.");
+                      showToast(t("calendar.googleDisconnectedToast"));
                       loadData();
                     }}
                     className="min-h-[42px] rounded-xl border px-3 py-2 text-xs font-semibold"
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
-                    Disconnect
+                    {t("common.disconnect")}
                   </button>
                 </>
               ) : (
@@ -752,7 +770,7 @@ function CalendarPageInner() {
                   style={{ borderColor: "var(--border-strong)" }}
                 >
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  Connect Google Calendar
+                  {t("calendar.googleConnectBtn")}
                 </a>
               )}
             </div>

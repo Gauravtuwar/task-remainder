@@ -9,16 +9,15 @@ import { useSeasona } from "./SeasonaProvider";
 interface AssistantMessage {
   role: "user" | "assistant";
   text: string;
+  key?: string;
   items?: Array<{ label: string; detail?: string; href?: string }>;
 }
 
-const SAMPLE_COMMANDS = [
-  "What tasks do I have remaining today?",
-  "Add a coding task for tomorrow",
-  "How many Gems do I have?",
-  "Show my current streak",
-  "Create my schedule for tomorrow",
-];
+const SAMPLE_COMMAND_KEYS = [
+  "voice.sample1",
+  "voice.sample2",
+  "voice.sample3",
+] as const;
 
 export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => void }) {
   const { user, showToast, refreshNotifications, locale, t } = useSeasona();
@@ -30,7 +29,8 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       role: "assistant",
-      text: "Hi! Say or type a command like \"Hey TASKER, what tasks do I have remaining today?\"",
+      key: "voice.welcomeMsg",
+      text: "",
     },
   ]);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -78,12 +78,12 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
       if (!res.ok) {
         setMessages((prev) => [
           ...prev,
-          { role: "assistant", text: data.error || "Sorry, I couldn't process that command." },
+          { role: "assistant", text: data.error || t("voice.errorReply") },
         ]);
         return;
       }
 
-      const replyText = data.reply || "Done.";
+      const replyText = data.reply || t("common.completed");
       setMessages((prev) => [
         ...prev,
         { role: "assistant", text: replyText, items: data.items },
@@ -122,7 +122,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
         .webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      showToast("Voice recognition is unavailable in this browser—type your command below.");
+      showToast(t("voice.unavailableToast"));
       return;
     }
 
@@ -169,7 +169,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
       {open && (
         <div
           role="dialog"
-          aria-label="TASKER AI Voice Assistant"
+          aria-label={t("voice.openAria")}
           className="fixed inset-x-3 top-16 z-50 rounded-2xl border p-4 shadow-2xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-[390px]"
           style={{
             backgroundColor: "var(--bg-surface)",
@@ -182,23 +182,23 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
             <div>
               <p className="text-sm font-bold">{t("voice.title")}</p>
               <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                {t("dashboard.voiceHintDesc")}
+                {t("voice.subtitle")}
               </p>
             </div>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setSpeakReplies((s) => !s)}
-                aria-label={speakReplies ? "Mute voice replies" : "Speak voice replies"}
+                aria-label={speakReplies ? t("voice.muteAria") : t("voice.speakAria")}
                 className="rounded-lg p-1.5"
-                title={speakReplies ? "Voice replies on" : "Voice replies muted"}
+                title={speakReplies ? t("voice.speakAria") : t("voice.muteAria")}
               >
                 {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               </button>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close assistant"
+                aria-label={t("voice.closeAria")}
                 className="rounded-lg p-1.5"
               >
                 <X className="h-4 w-4" />
@@ -219,7 +219,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
                   borderColor: "var(--border-subtle)",
                 }}
               >
-                <p>{m.text}</p>
+                <p>{m.key ? t(m.key) : m.text}</p>
                 {m.items && m.items.length > 0 && (
                   <ul className="mt-2 space-y-1">
                     {m.items.map((item, i) => (
@@ -235,7 +235,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
                             className="shrink-0 font-bold underline"
                             style={{ color: "var(--accent)" }}
                           >
-                            Open
+                            {t("voice.openLink")}
                           </Link>
                         )}
                       </li>
@@ -247,18 +247,21 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
           </div>
 
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {SAMPLE_COMMANDS.slice(0, 3).map((cmd) => (
-              <button
-                key={cmd}
-                type="button"
-                disabled={sending}
-                onClick={() => sendCommand(cmd)}
-                className="rounded-full border px-2.5 py-1 text-[11px] font-medium hover:opacity-80"
-                style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
-              >
-                {cmd}
-              </button>
-            ))}
+            {SAMPLE_COMMAND_KEYS.map((cmdKey) => {
+              const cmd = t(cmdKey);
+              return (
+                <button
+                  key={cmdKey}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => sendCommand(cmd)}
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-medium hover:opacity-80"
+                  style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                >
+                  {cmd}
+                </button>
+              );
+            })}
           </div>
 
           <form
@@ -271,7 +274,7 @@ export function VoiceAssistantPanel({ onTaskMutated }: { onTaskMutated?: () => v
             <button
               type="button"
               onClick={startVoiceListen}
-              aria-label="Speak command"
+              aria-label={t("voice.speakCmdAria")}
               className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border"
               style={{
                 backgroundColor: listening ? "var(--accent)" : "var(--bg-surface-soft)",

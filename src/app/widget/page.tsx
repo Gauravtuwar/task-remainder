@@ -3,6 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Flame, Gem } from "lucide-react";
+import { useSeasona } from "@/components/SeasonaProvider";
+import { formatLocalizedDate, formatLocalizedNumber } from "@/lib/i18n";
+import { formatTimeDisplay } from "@/lib/dates";
 
 interface WidgetSummary {
   today: string;
@@ -24,6 +27,7 @@ interface WidgetSummary {
 }
 
 export default function SmartWidgetPage() {
+  const { language, locale, t } = useSeasona();
   const [data, setData] = useState<WidgetSummary | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
 
@@ -48,16 +52,16 @@ export default function SmartWidgetPage() {
           className="w-full rounded-3xl border p-6 text-center shadow-lg"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
-          <p className="text-base font-extrabold">TASKER Widget</p>
+          <p className="text-base font-extrabold">{t("widget.title")}</p>
           <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-            Sign in to sync your daily tasks, streak, and Gems.
+            {t("widget.signInPrompt")}
           </p>
           <Link
             href="/login"
             className="mt-4 inline-flex min-h-[42px] items-center justify-center rounded-xl px-5 text-xs font-bold"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
-            Sign in
+            {t("common.signIn")}
           </Link>
         </div>
       </main>
@@ -72,14 +76,14 @@ export default function SmartWidgetPage() {
       >
         <div className="flex items-center justify-between">
           <Link href="/dashboard" className="text-sm font-extrabold tracking-tight hover:underline">
-            TASKER
+            {t("common.appName")}
           </Link>
           <Link
             href="/today"
             className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
             style={{ color: "var(--accent)" }}
           >
-            Open Today
+            {t("widget.openToday")}
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
@@ -95,9 +99,11 @@ export default function SmartWidgetPage() {
                 style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
               >
                 <p className="text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>
-                  Remaining
+                  {t("widget.remaining")}
                 </p>
-                <p className="mt-0.5 text-2xl font-extrabold">{data.remainingToday}</p>
+                <p className="mt-0.5 text-2xl font-extrabold">
+                  {formatLocalizedNumber(language, data.remainingToday)}
+                </p>
               </Link>
               <Link
                 href="/dashboard"
@@ -106,9 +112,11 @@ export default function SmartWidgetPage() {
               >
                 <p className="flex items-center justify-center gap-1 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>
                   <Flame className="h-3 w-3" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  Streak
+                  {t("widget.streak")}
                 </p>
-                <p className="mt-0.5 text-2xl font-extrabold">{data.currentStreak}d</p>
+                <p className="mt-0.5 text-2xl font-extrabold">
+                  {formatLocalizedNumber(language, data.currentStreak)}
+                </p>
               </Link>
               <Link
                 href="/dashboard"
@@ -117,9 +125,11 @@ export default function SmartWidgetPage() {
               >
                 <p className="flex items-center justify-center gap-1 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>
                   <Gem className="h-3 w-3" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  Gems
+                  {t("widget.gems")}
                 </p>
-                <p className="mt-0.5 text-2xl font-extrabold">{data.gemsBalance}</p>
+                <p className="mt-0.5 text-2xl font-extrabold">
+                  {formatLocalizedNumber(language, data.gemsBalance)}
+                </p>
               </Link>
             </div>
 
@@ -127,9 +137,12 @@ export default function SmartWidgetPage() {
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span className="inline-flex items-center gap-1">
                   <CheckCircle2 className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  Daily Progress ({data.completedToday}/{data.totalToday})
+                  {t("widget.dailyProgress", {
+                    done: formatLocalizedNumber(language, data.completedToday),
+                    total: formatLocalizedNumber(language, data.totalToday),
+                  })}
                 </span>
-                <span>{data.dailyProgressPct}%</span>
+                <span>{formatLocalizedNumber(language, data.dailyProgressPct)}%</span>
               </div>
               <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface-soft)" }}>
                 <div
@@ -141,24 +154,26 @@ export default function SmartWidgetPage() {
 
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                Upcoming Important
+                {t("widget.upcomingImportant")}
               </p>
               {data.upcomingImportant.length === 0 ? (
                 <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-                  All caught up for today!
+                  {t("widget.allCaughtUpToday")}
                 </p>
               ) : (
                 <ul className="mt-2 space-y-1.5">
-                  {data.upcomingImportant.map((t) => (
-                    <li key={t.id}>
+                  {data.upcomingImportant.map((task) => (
+                    <li key={task.id}>
                       <Link
                         href="/tasks"
                         className="flex items-center justify-between rounded-xl border px-3 py-2 text-xs hover:opacity-90"
                         style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
                       >
-                        <span className="truncate font-semibold">{t.title}</span>
+                        <span className="truncate font-semibold">{task.title}</span>
                         <span className="shrink-0 pl-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          {t.startTime || t.scheduledDate}
+                          {task.startTime
+                            ? formatTimeDisplay(task.startTime, locale)
+                            : formatLocalizedDate(language, task.scheduledDate, { dateStyle: "short" })}
                         </span>
                       </Link>
                     </li>

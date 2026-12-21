@@ -13,7 +13,7 @@ import { readResponseJson } from "@/lib/http";
 function ForgotPasswordInner() {
   const params = useSearchParams();
   const token = params.get("token");
-  const { activeSeason } = useSeasona();
+  const { activeSeason, t } = useSeasona();
 
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -64,12 +64,12 @@ function ForgotPasswordInner() {
           }}
         >
           <h1 className="text-2xl font-bold">
-            {token ? "Choose a new password" : "Reset your password"}
+            {token ? t("auth.choosePwTitle") : t("auth.forgotTitle")}
           </h1>
           <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
             {token
-              ? "Enter a strong new password for your TASKER account."
-              : "Enter your account email and we will send you a password reset link."}
+              ? t("auth.choosePwSubtitle")
+              : t("auth.forgotSubtitle")}
           </p>
 
           {token ? (
@@ -102,7 +102,7 @@ function ForgotPasswordInner() {
               <form onSubmit={handleRequestReset} className="mt-6 space-y-4">
                 <div>
                   <label htmlFor="forgot-email" className="mb-1 block text-sm font-semibold">
-                    Email address
+                    {t("auth.emailLabel")}
                   </label>
                   <input
                     id="forgot-email"
@@ -123,7 +123,7 @@ function ForgotPasswordInner() {
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
                   {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  Send reset link
+                  {t("auth.sendResetBtn")}
                 </button>
               </form>
             </>
@@ -131,7 +131,7 @@ function ForgotPasswordInner() {
 
           <p className="mt-6 text-center text-sm">
             <Link href="/login" className="font-bold underline" style={{ color: "var(--accent)" }}>
-              &larr; Back to Log in
+              {t("auth.backToLogin")}
             </Link>
           </p>
         </div>

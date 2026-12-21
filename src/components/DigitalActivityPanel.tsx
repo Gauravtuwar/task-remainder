@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, Laptop, Pause, Play, ShieldAlert, X } from "lucide-react";
 import type { DigitalActivitySessionRecord, DigitalActivityType } from "@/types/seasona";
+import { formatLocalizedNumber } from "@/lib/i18n";
 import { useSeasona } from "./SeasonaProvider";
 
 export const ACTIVITY_OPTIONS: Array<{ value: DigitalActivityType; label: string }> = [
@@ -63,7 +64,7 @@ function DigitalActivityPanelInner({
   onClose: () => void;
   onCompleted?: () => void;
 }) {
-  const { showToast } = useSeasona();
+  const { showToast, language, t } = useSeasona();
   const initialTaskId = initialTask?.id;
   const [sessions, setSessions] = useState<DigitalActivitySessionRecord[]>([]);
   const [activeSession, setActiveSession] = useState<DigitalActivitySessionRecord | null>(null);
@@ -182,7 +183,7 @@ function DigitalActivityPanelInner({
         setActiveSession(d.session);
         setLocalSeconds(0);
         pendingDeltaRef.current = 0;
-        showToast("Activity session started.");
+        showToast(t("activity.startedToast"));
         void loadSessions();
       }
     } finally {
@@ -229,8 +230,8 @@ function DigitalActivityPanelInner({
       if (action === "complete") {
         showToast(
           d.gemsAwarded && d.gemsAwarded > 0
-            ? `Activity completed! Earned +${d.gemsAwarded} Gem${d.gemsAwarded === 1 ? "" : "s"}.`
-            : "Activity session completed.",
+            ? t("activity.completedGemsToast", { count: formatLocalizedNumber(language, d.gemsAwarded) })
+            : t("activity.completedToast"),
         );
         setActiveSession(null);
         await loadSessions();
@@ -262,13 +263,13 @@ function DigitalActivityPanelInner({
           <div className="flex items-center gap-2">
             <Laptop className="h-5 w-5" style={{ color: "var(--accent)" }} aria-hidden="true" />
             <h2 id="activity-panel-title" className="text-lg font-bold">
-              Digital Activity Tracker
+              {t("activity.title")}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close digital activity tracker"
+            aria-label={t("activity.closeAria")}
             className="rounded-lg p-1.5"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -276,7 +277,7 @@ function DigitalActivityPanelInner({
         </div>
 
         <p className="mt-3 text-xs" style={{ color: "var(--text-secondary)" }}>
-          Tracks active session time while you focus (or lets you explicitly confirm completion when using external apps). No background spying or idle farming.
+          {t("activity.desc")}
         </p>
 
         {activeSession ? (
@@ -287,13 +288,12 @@ function DigitalActivityPanelInner({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
-                  {ACTIVITY_OPTIONS.find((a) => a.value === activeSession.activityType)?.label ||
-                    activeSession.activityType}
+                  {t(`activity.opt_${activeSession.activityType}`)}
                 </p>
                 <p className="text-base font-bold">{activeSession.title}</p>
                 {activeSession.sourceAppLabel && (
                   <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    App / Platform: {activeSession.sourceAppLabel}
+                    {t("activity.appLabel", { app: activeSession.sourceAppLabel })}
                   </p>
                 )}
               </div>
@@ -302,7 +302,7 @@ function DigitalActivityPanelInner({
                   {formatDuration(localSeconds)}
                 </p>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Goal: {activeSession.targetMinutes} min
+                  {t("activity.goalMins", { mins: formatLocalizedNumber(language, activeSession.targetMinutes) })}
                 </p>
               </div>
             </div>
@@ -310,7 +310,7 @@ function DigitalActivityPanelInner({
             {tabHiddenWarning && (
               <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-700">
                 <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Timer pauses automatically when this tab is hidden to prevent idle rewards.
+                {t("activity.tabHiddenWarning")}
               </p>
             )}
 
@@ -324,7 +324,7 @@ function DigitalActivityPanelInner({
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                  Pause
+                  {t("activity.pause")}
                 </button>
               ) : (
                 <button
@@ -335,7 +335,7 @@ function DigitalActivityPanelInner({
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Resume
+                  {t("activity.resume")}
                 </button>
               )}
 
@@ -353,8 +353,8 @@ function DigitalActivityPanelInner({
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 {localSeconds >= activeSession.targetMinutes * 60
-                  ? "Complete & Claim Gems"
-                  : "Confirm Activity Done"}
+                  ? t("activity.completeClaim")
+                  : t("activity.confirmDone")}
               </button>
             </div>
           </div>
@@ -363,7 +363,7 @@ function DigitalActivityPanelInner({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="act-type" className="mb-1 block text-xs font-semibold">
-                  Activity type
+                  {t("activity.typeLabel")}
                 </label>
                 <select
                   id="act-type"
@@ -374,14 +374,14 @@ function DigitalActivityPanelInner({
                 >
                   {ACTIVITY_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
-                      {o.label}
+                      {t(`activity.opt_${o.value}`)}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
                 <label htmlFor="act-mins" className="mb-1 block text-xs font-semibold">
-                  Target duration (minutes)
+                  {t("activity.targetDuration")}
                 </label>
                 <input
                   id="act-mins"
@@ -398,7 +398,7 @@ function DigitalActivityPanelInner({
 
             <div>
               <label htmlFor="act-title" className="mb-1 block text-xs font-semibold">
-                What are you working on?
+                {t("activity.workingOn")}
               </label>
               <input
                 id="act-title"
@@ -406,7 +406,7 @@ function DigitalActivityPanelInner({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., CS Lecture 4, VS Code API module, Economics slides"
+                placeholder={t("activity.workingOnPlaceholder")}
                 className="min-h-[42px] w-full rounded-xl border px-3 text-sm"
                 style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
               />
@@ -415,21 +415,21 @@ function DigitalActivityPanelInner({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="act-app" className="mb-1 block text-xs font-semibold">
-                  App / Website (optional)
+                  {t("activity.appOptional")}
                 </label>
                 <input
                   id="act-app"
                   type="text"
                   value={sourceAppLabel}
                   onChange={(e) => setSourceAppLabel(e.target.value)}
-                  placeholder="e.g., VS Code, Coursera, Docs"
+                  placeholder={t("activity.appOptionalPlaceholder")}
                   className="min-h-[42px] w-full rounded-xl border px-3 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 />
               </div>
               <div>
                 <label htmlFor="act-mode" className="mb-1 block text-xs font-semibold">
-                  Verification method
+                  {t("activity.verifMethod")}
                 </label>
                 <select
                   id="act-mode"
@@ -438,8 +438,8 @@ function DigitalActivityPanelInner({
                   className="min-h-[42px] w-full rounded-xl border px-3 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 >
-                  <option value="timer">Activity Timer (auto-verify)</option>
-                  <option value="confirmation">Manual Completion Confirm</option>
+                  <option value="timer">{t("activity.verifTimer")}</option>
+                  <option value="confirmation">{t("activity.verifManual")}</option>
                 </select>
               </div>
             </div>
@@ -451,7 +451,7 @@ function DigitalActivityPanelInner({
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Clock className="h-4 w-4" aria-hidden="true" />
-              Start Digital Activity
+              {t("activity.startBtn")}
             </button>
           </form>
         )}
@@ -459,7 +459,7 @@ function DigitalActivityPanelInner({
         {sessions.length > 0 && (
           <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
             <h3 className="text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-              Recent Digital Activity History
+              {t("activity.historyTitle")}
             </h3>
             <ul className="mt-2.5 max-h-48 space-y-2 overflow-y-auto text-xs">
               {sessions.slice(0, 10).map((s) => (
@@ -471,12 +471,14 @@ function DigitalActivityPanelInner({
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{s.title}</p>
                     <p style={{ color: "var(--text-muted)" }}>
-                      {ACTIVITY_OPTIONS.find((a) => a.value === s.activityType)?.label || s.activityType} ·{" "}
-                      {Math.floor(s.elapsedSeconds / 60)}m tracked
+                      {t(`activity.opt_${s.activityType}`)} ·{" "}
+                      {t("activity.minsTracked", { mins: formatLocalizedNumber(language, Math.floor(s.elapsedSeconds / 60)) })}
                     </p>
                   </div>
                   <span className="shrink-0 font-bold" style={{ color: "var(--accent)" }}>
-                    {s.status === "completed" ? `+${s.gemsAwarded} Gem${s.gemsAwarded === 1 ? "" : "s"}` : s.status}
+                    {s.status === "completed"
+                      ? t("tasks.gemsRewardPlural", { count: formatLocalizedNumber(language, s.gemsAwarded) })
+                      : s.status}
                   </span>
                 </li>
               ))}

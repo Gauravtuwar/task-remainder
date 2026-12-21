@@ -265,9 +265,22 @@ export function HabitTrackerSection() {
                 <div>
                   <p className="text-sm font-bold">{h.title}</p>
                   <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    {h.category} · {h.frequency}
-                    {h.reminderTime ? ` · Reminder ${h.reminderTime}` : ""} · 7d: {h.weeklyCompletions}/
-                    {h.frequency === "daily" ? 7 : h.targetDaysPerWeek} · 30d: {h.consistencyRate30d}%
+                    {(() => {
+                      const catMap: Record<string, string> = {
+                        Reading: t("habits.catReading"),
+                        Exercise: t("habits.catExercise"),
+                        Studying: t("habits.catStudying"),
+                        Coding: t("habits.catCoding"),
+                        Meditation: t("habits.catMeditation"),
+                        Other: t("habits.catOther"),
+                      };
+                      return catMap[h.category] || h.category;
+                    })()}{" "}
+                    · {h.frequency === "daily" ? t("habits.daily") : t("habits.weekly")}
+                    {h.reminderTime ? ` · ${t("habits.reminderLabel")} ${h.reminderTime}` : ""} · 7d:{" "}
+                    {formatLocalizedNumber(language, h.weeklyCompletions)}/
+                    {formatLocalizedNumber(language, h.frequency === "daily" ? 7 : h.targetDaysPerWeek)} · 30d:{" "}
+                    {formatLocalizedNumber(language, h.consistencyRate30d)}%
                   </p>
                 </div>
               </button>

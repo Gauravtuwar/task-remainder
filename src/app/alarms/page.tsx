@@ -159,7 +159,7 @@ function AlarmsPageInner() {
 
   const openCreateForm = () => {
     setEditingAlarm(null);
-    setTitle("Morning Wake-Up");
+    setTitle(t("alarms.defaultMorningTitle"));
     setDescription("");
     setHour12(7);
     setMinute(0);
@@ -210,7 +210,7 @@ function AlarmsPageInner() {
       return;
     }
     if (ringtone === "custom" && !customRingtoneUrl) {
-      const msg = "Please upload an audio file (.mp3, .wav, .m4a, .aac, or .ogg) first.";
+      const msg = t("alarms.customUploadMissing");
       setFormError(msg);
       showToast(msg);
       return;
@@ -230,9 +230,9 @@ function AlarmsPageInner() {
     if (res.playing) {
       setPreviewingSound(true);
     } else if (res.blockedByAutoplay) {
-      showToast("Tap Preview again to allow browser audio playback.");
+      showToast(t("alarms.previewAutoplayToast"));
     } else {
-      const msg = res.errorMessage || "Unable to preview audio in this browser.";
+      const msg = res.errorMessage || t("alarms.customUploadMissing");
       setFormError(msg);
       showToast(msg);
     }
@@ -259,7 +259,7 @@ function AlarmsPageInner() {
       setCustomRingtoneUrl(data.fileUrl);
       setCustomRingtoneName(data.fileName || file.name);
       setRingtone("custom");
-      showToast("Custom ringtone uploaded cleanly.");
+      showToast(t("alarms.customUploadSuccess"));
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : "Audio upload failed.");
     } finally {
@@ -273,7 +273,7 @@ function AlarmsPageInner() {
     if (saving) return;
     alarmAudioPlayer.unlock();
     if (ringtone === "custom" && !customRingtoneUrl) {
-      setFormError("Please upload an audio file (.mp3, .wav, .m4a, .aac, or .ogg) for your custom ringtone.");
+      setFormError(t("alarms.customUploadMissing"));
       return;
     }
     setSaving(true);
@@ -313,7 +313,7 @@ function AlarmsPageInner() {
       }
       setFormOpen(false);
       setEditingAlarm(null);
-      showToast(editingAlarm ? "Alarm updated." : "Alarm scheduled.");
+      showToast(editingAlarm ? t("alarms.alarmUpdatedToast") : t("alarms.alarmSavedToast"));
       await loadData();
       window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
     } catch (err: unknown) {
@@ -330,7 +330,7 @@ function AlarmsPageInner() {
       body: JSON.stringify({ isEnabled: !alarm.isEnabled }),
     });
     if (res.ok) {
-      showToast(alarm.isEnabled ? "Alarm paused." : "Alarm enabled.");
+      showToast(alarm.isEnabled ? t("alarms.alarmPausedToast") : t("alarms.alarmEnabledToast"));
       await loadData();
       window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
     }
@@ -341,7 +341,7 @@ function AlarmsPageInner() {
       method: "DELETE",
     });
     if (res.ok) {
-      showToast("Alarm deleted.");
+      showToast(t("alarms.alarmDeletedToast"));
       await loadData();
       window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
     }
@@ -349,12 +349,12 @@ function AlarmsPageInner() {
 
   const handleRequestNotifications = async () => {
     if (typeof Notification === "undefined") {
-      showToast("Browser notifications are unavailable here.");
+      showToast(t("alarms.browserNotifsUnavailableToast"));
       return;
     }
     const p = await Notification.requestPermission();
     setNotifPerm(p);
-    showToast(p === "granted" ? "Background notifications allowed!" : "Permission declined.");
+    showToast(p === "granted" ? t("notifications.desktopEnabledToast") : t("notifications.permissionNotGranted"));
   };
 
   return (
@@ -641,14 +641,14 @@ function AlarmsPageInner() {
 
               <div className="md:col-span-2">
                 <label htmlFor="alarm-desc" className="mb-1.5 block text-xs font-bold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                  Notes / Wake-Up Message (Optional)
+                  {t("alarms.descriptionLabel")}
                 </label>
                 <input
                   id="alarm-desc"
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Short encouraging reminder..."
+                  placeholder={t("alarms.notePlaceholder")}
                   className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
                   style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
                 />
@@ -909,7 +909,7 @@ function AlarmsPageInner() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--text-primary)" }}>
               <Bell className="h-4 w-4" style={{ color: "var(--accent)" }} aria-hidden="true" />
-              Platform Behavior: Open App vs. Background vs. Closed Browser/PWA
+              {t("alarms.platformTitle")}
             </h2>
             {notifPerm !== "granted" && (
               <button
@@ -924,16 +924,18 @@ function AlarmsPageInner() {
           </div>
           <ul className="mt-2.5 space-y-1.5">
             <li>
-              <strong style={{ color: "var(--text-primary)" }}>1. TASKER Open:</strong> Exact wall-clock triggering opens the full-screen wake-up alarm interface automatically with rooster animation, ringtone playback, and vibration (where browser policy permits).
+              <strong style={{ color: "var(--text-primary)" }}>{t("alarms.platformRule1Title")}</strong>{" "}
+              {t("alarms.platformRule1Body")}
             </li>
             <li>
-              <strong style={{ color: "var(--text-primary)" }}>2. Background / Closed Browser or Installed PWA:</strong>{" "}
+              <strong style={{ color: "var(--text-primary)" }}>{t("alarms.platformRule2Title")}</strong>{" "}
               {capabilities.webPushConfigured
-                ? "Web Push notifications deliver high-priority alerts with Snooze / Dismiss / Open actions (tapping opens full-screen view). Missed recent alarms are also caught cleanly on next open."
-                : "Web Push notifications require VAPID keys configured on the server; while open, timers run in-app, and missed alarms surface when TASKER opens."}
+                ? t("alarms.platformRule2BodyWebPush")
+                : t("alarms.platformRule2BodyLocal")}
             </li>
             <li>
-              <strong style={{ color: "var(--text-primary)" }}>3. Native Closed-App Full-Screen Alarm Limitation:</strong> Standard web browsers/PWAs cannot wake a sleeping device with an unprompted full-screen ringing screen when completely terminated; deterministic wake-from-closed full-screen ringing on Android requires a native Android/TWA companion module with exact alarm &amp; full-screen intent permissions.
+              <strong style={{ color: "var(--text-primary)" }}>{t("alarms.platformRule3Title")}</strong>{" "}
+              {t("alarms.platformRule3Body")}
             </li>
           </ul>
         </section>

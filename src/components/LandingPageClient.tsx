@@ -15,13 +15,15 @@ import {
 } from "lucide-react";
 import type { SeasonId } from "@/types/seasona";
 import { SEASON_THEMES } from "@/lib/seasons";
+import { translateCategoryName, translateSeasonInfo } from "@/lib/i18n";
 import { SeasonBadge, SeasonIcon } from "@/components/SeasonBadge";
 import { SeasonaBrand } from "@/components/SeasonaBrand";
 import { useSeasona } from "@/components/SeasonaProvider";
 
 export function LandingPageClient() {
-  const { user, activeSeason, setPreviewSeason, canInstallApp, promptInstallApp, t } = useSeasona();
-  const seasonMeta = SEASON_THEMES[activeSeason];
+  const { user, activeSeason, setPreviewSeason, canInstallApp, promptInstallApp, language, t } = useSeasona();
+  const seasonMeta = translateSeasonInfo(language, activeSeason);
+  const seasonDescription = SEASON_THEMES[activeSeason].description;
 
   return (
     <div className="relative z-10 flex min-h-screen flex-col">
@@ -101,7 +103,7 @@ export function LandingPageClient() {
                   className="inline-flex min-h-[50px] items-center gap-2 rounded-2xl px-7 py-3 text-base font-semibold shadow-md transition-transform hover:-translate-y-0.5"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
-                  {user ? "Go to My Dashboard" : "Create Free Account"}
+                  {user ? t("landing.goToDashboard") : t("landing.createFreeAccount")}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 {!user && (
@@ -110,7 +112,7 @@ export function LandingPageClient() {
                     className="inline-flex min-h-[50px] items-center rounded-2xl border px-6 py-3 text-base font-semibold"
                     style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
                   >
-                    Sign In
+                    {t("landing.logIn")}
                   </Link>
                 )}
               </div>
@@ -118,11 +120,12 @@ export function LandingPageClient() {
               {/* Live Seasonal Preview Switcher */}
               <div className="mt-9">
                 <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-                  Preview Seasonal Themes Live
+                  {t("landing.previewThemesTitle")}
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {(Object.keys(SEASON_THEMES) as SeasonId[]).map((s) => {
                     const active = activeSeason === s;
+                    const sInfo = translateSeasonInfo(language, s);
                     return (
                       <button
                         key={s}
@@ -137,13 +140,14 @@ export function LandingPageClient() {
                         }}
                       >
                         <SeasonIcon season={s} className="h-4 w-4" />
-                        <span>{SEASON_THEMES[s].name}</span>
+                        <span>{sInfo.name}</span>
                       </button>
                     );
                   })}
                 </div>
                 <p className="mt-2.5 text-sm" style={{ color: "var(--text-secondary)" }}>
-                  <strong>{seasonMeta.name} ({seasonMeta.indianName}):</strong> {seasonMeta.description}
+                  <strong>{seasonMeta.name} ({seasonMeta.indianName}):</strong>{" "}
+                  {language === "en" ? seasonDescription : seasonMeta.tagline}
                 </p>
               </div>
             </div>
@@ -161,7 +165,7 @@ export function LandingPageClient() {
                 <div className="flex items-center justify-between border-b pb-4" style={{ borderColor: "var(--border-subtle)" }}>
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-                      Today&apos;s Rhythm
+                      {t("landing.todaysRhythm")}
                     </p>
                     <h2 className="text-lg font-bold">{seasonMeta.tagline}</h2>
                   </div>
@@ -175,9 +179,9 @@ export function LandingPageClient() {
 
                 <ul className="mt-4 space-y-3">
                   {[
-                    { title: "Morning walk & sunlight", time: "07:30 AM", tag: "Health", done: true },
-                    { title: "Prepare weekly project notes", time: "10:00 AM", tag: "Work", done: false },
-                    { title: "Call family & check groceries", time: "06:15 PM", tag: "Family", done: false },
+                    { title: t("landing.sampleTask1"), time: "07:30", tag: "Health", done: true },
+                    { title: t("landing.sampleTask2"), time: "10:00", tag: "Work", done: false },
+                    { title: t("landing.sampleTask3"), time: "18:15", tag: "Family", done: false },
                   ].map((item) => (
                     <li
                       key={item.title}
@@ -198,7 +202,7 @@ export function LandingPageClient() {
                             {item.title}
                           </p>
                           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                            {item.time} · {item.tag}
+                            {item.time} · {translateCategoryName(language, item.tag)}
                           </p>
                         </div>
                       </div>
@@ -210,8 +214,8 @@ export function LandingPageClient() {
                   className="mt-4 flex items-center justify-between rounded-2xl px-4 py-3 text-xs font-semibold"
                   style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
                 >
-                  <span>Smart reminder · 10 min before</span>
-                  <span>Snooze or Reschedule anytime</span>
+                  <span>{t("landing.sampleSmartReminder")}</span>
+                  <span>{t("landing.sampleSnoozeHint")}</span>
                 </div>
               </div>
             </div>
@@ -228,44 +232,20 @@ export function LandingPageClient() {
               backdropFilter: "blur(10px)",
             }}
           >
-            <h2 className="text-3xl font-bold">Simple to use. Reliable every day.</h2>
+            <h2 className="text-3xl font-bold">{t("landing.featuresHeading")}</h2>
             <p className="mt-2 text-base" style={{ color: "var(--text-secondary)" }}>
-              Designed without clutter so children, students, professionals, parents, and seniors can manage every task with confidence.
+              {t("landing.featuresSubheading")}
             </p>
           </div>
 
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              {
-                icon: Sparkles,
-                title: "Automatic Seasonal Identity",
-                body: "Adapts naturally to Summer, Monsoon, Winter, and Spring—including Indian seasonal calendars—or lets you pick your favorite season manually.",
-              },
-              {
-                icon: Bell,
-                title: "Gentle Smart Reminders",
-                body: "Pleasant bell tones, backend scheduled reminders, Web Push support, and stress-free snooze or one-click reschedule options.",
-              },
-              {
-                icon: Calendar,
-                title: "Interactive Calendar & Sync",
-                body: "Switch effortlessly between Monthly, Weekly, Daily, and Agenda views, drag to reschedule, export .ics, or connect Google & Apple Calendar.",
-              },
-              {
-                icon: Repeat,
-                title: "Flexible Recurring Habits",
-                body: "Repeat tasks daily, on weekdays, weekends, monthly, or custom intervals, and edit single occurrences or an entire series cleanly.",
-              },
-              {
-                icon: HeartHandshake,
-                title: "Easy Mode for Every Age",
-                body: "One-tap Easy Mode increases text size, enlarges touch targets, simplifies navigation, and keeps everyday essentials front and center.",
-              },
-              {
-                icon: ShieldCheck,
-                title: "Private & Portable Data",
-                body: "Your tasks belong to you. Export anytime in CSV, JSON, or ICS format, or delete your account cleanly with full data removal.",
-              },
+              { icon: Sparkles, title: t("landing.feat1Title"), body: t("landing.feat1Body") },
+              { icon: Bell, title: t("landing.feat2Title"), body: t("landing.feat2Body") },
+              { icon: Calendar, title: t("landing.feat3Title"), body: t("landing.feat3Body") },
+              { icon: Repeat, title: t("landing.feat4Title"), body: t("landing.feat4Body") },
+              { icon: HeartHandshake, title: t("landing.feat5Title"), body: t("landing.feat5Body") },
+              { icon: ShieldCheck, title: t("landing.feat6Title"), body: t("landing.feat6Body") },
             ].map((feat) => {
               const Icon = feat.icon;
               return (
@@ -301,9 +281,11 @@ export function LandingPageClient() {
       >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 text-sm">
           <div>
-            <p className="font-bold">TASKER — Plan with purpose. Stay in sync. Make every day count.</p>
+            <p className="font-bold">
+              {t("common.appName")} — {t("common.tagline")}
+            </p>
             <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Installable Progressive Web App for Windows, macOS, iOS, and Android.
+              {t("landing.footerPwaHint")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-5 font-medium" style={{ color: "var(--text-secondary)" }}>
@@ -315,17 +297,17 @@ export function LandingPageClient() {
                 style={{ color: "var(--accent)" }}
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                Install TASKER
+                {t("common.installBtn")}
               </button>
             )}
             <Link href="/privacy" className="hover:underline">
-              Privacy Policy
+              {t("landing.privacyFooter")}
             </Link>
             <Link href="/terms" className="hover:underline">
-              Terms & Conditions
+              {t("landing.termsFooter")}
             </Link>
             <Link href="/login" className="hover:underline">
-              Sign In
+              {t("landing.logIn")}
             </Link>
           </div>
         </div>

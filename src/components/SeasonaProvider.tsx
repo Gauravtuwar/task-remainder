@@ -131,6 +131,8 @@ export function SeasonaProvider({
   } | null>(null);
 
   const userRef = useRef<AuthenticatedSessionUser | null>(initialUser);
+  const guestHydratedRef = useRef<boolean>(false);
+  const languageRef = useRef<AppLanguage>("en");
   useEffect(() => {
     userRef.current = user;
   }, [user]);
@@ -164,6 +166,9 @@ export function SeasonaProvider({
     ? normalizeAppLanguage(user.preferences.language)
     : guestLanguage;
   const locale = getLocaleTag(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   const t = useCallback(
     (key: TranslationKey | string, vars?: Record<string, string | number>) =>
@@ -174,6 +179,7 @@ export function SeasonaProvider({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    guestHydratedRef.current = true;
     if (saved) {
       const normalized = normalizeAppLanguage(saved);
       const timer = setTimeout(() => setGuestLanguage(normalized), 0);
@@ -189,10 +195,12 @@ export function SeasonaProvider({
     root.setAttribute("data-font-scale", user?.preferences.fontScale || "medium");
     root.setAttribute("data-reduced-motion", user?.preferences.reducedMotion ? "true" : "false");
     root.setAttribute("lang", language);
-    try {
-      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
-    } catch {
-      // ignore storage quota errors
+    if (user || guestHydratedRef.current) {
+      try {
+        window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+      } catch {
+        // ignore storage quota errors
+      }
     }
   }, [activeSeason, user, language]);
 
@@ -216,7 +224,7 @@ export function SeasonaProvider({
     const handleAppInstalled = () => {
       setInstallPromptEvent(null);
       setIsAppInstalled(true);
-      showToast("TASKER installed! You can launch it directly from your device.");
+      showToast(translate(languageRef.current, "common.installedToast"));
     };
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
     window.addEventListener("appinstalled", handleAppInstalled);
@@ -648,7 +656,7 @@ export function SeasonaProvider({
                 window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
               }
             }
-            showToast(`Snoozed for ${minutes} minutes.`);
+            showToast(t("alarms.snoozedToast", { minutes }));
           }}
           onDismiss={async () => {
             if (!ringingAlarm.previewOnly) {
@@ -667,7 +675,7 @@ export function SeasonaProvider({
                 window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
               }
             }
-            showToast("Alarm dismissed.");
+            showToast(t("alarms.dismissedToast"));
           }}
           onCloseComplete={() => {
             setRingingAlarm(null);

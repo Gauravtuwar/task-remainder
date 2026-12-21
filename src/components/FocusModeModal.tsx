@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, Coffee, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react";
 import type { TaskRecord } from "@/types/seasona";
 import { formatTimeDisplay } from "@/lib/dates";
+import { formatLocalizedNumber, translateCategoryName } from "@/lib/i18n";
 import { useSeasona } from "./SeasonaProvider";
 
 export function FocusModeModal({
@@ -18,7 +19,7 @@ export function FocusModeModal({
   onTaskUpdated: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const { showToast } = useSeasona();
+  const { showToast, language, locale, t } = useSeasona();
   const pendingTasks = tasks.filter((t) => t.status === "pending");
   const [index, setIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
@@ -43,14 +44,14 @@ export function FocusModeModal({
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           setRunning(false);
-          showToast("Focus session finished! Take a short stretch break.");
+          showToast(t("focus.finishedToast"));
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [running, showToast]);
+  }, [running, showToast, t]);
 
   const currentTask = pendingTasks[index] || pendingTasks[0] || null;
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
@@ -64,7 +65,7 @@ export function FocusModeModal({
       body: JSON.stringify({ status: "completed" }),
     });
     if (res.ok) {
-      showToast(`Completed "${currentTask.title}"!`);
+      showToast(t("tasks.completedToast", { title: currentTask.title }));
       setRunning(false);
       setSecondsLeft(25 * 60);
       onTaskUpdated();
@@ -89,12 +90,12 @@ export function FocusModeModal({
             className="rounded-full px-3 py-1 text-xs font-semibold"
             style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
           >
-            Focus Mode · One task at a time
+            {t("focus.badge")}
           </span>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Exit Focus Mode"
+            aria-label={t("focus.exitAria")}
             className="rounded-lg p-2 hover:opacity-80"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -104,16 +105,20 @@ export function FocusModeModal({
         {!currentTask ? (
           <div className="py-12">
             <h1 id="focus-mode-title" className="text-2xl font-bold">
-              All pending tasks complete
+              {t("focus.allDoneTitle")}
             </h1>
             <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
-              Enjoy a peaceful break or add a new task when you are ready.
+              {t("focus.allDoneDesc")}
             </p>
           </div>
         ) : (
           <div className="mt-6">
             <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-              Task {Math.min(index + 1, pendingTasks.length)} of {pendingTasks.length} · {currentTask.categoryName}
+              {t("focus.taskOf", {
+                current: formatLocalizedNumber(language, Math.min(index + 1, pendingTasks.length)),
+                total: formatLocalizedNumber(language, pendingTasks.length),
+                category: translateCategoryName(language, currentTask.categoryName),
+              })}
             </p>
             <h1 id="focus-mode-title" className="mt-2 text-2xl font-bold">
               {currentTask.title}
@@ -124,7 +129,9 @@ export function FocusModeModal({
               </p>
             )}
             <p className="mt-2 text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-              {currentTask.startTime ? `Scheduled ${formatTimeDisplay(currentTask.startTime)}` : "Flexible time"}
+              {currentTask.startTime
+                ? t("focus.scheduledAt", { time: formatTimeDisplay(currentTask.startTime, locale) })
+                : t("focus.flexibleTime")}
             </p>
 
             <div
@@ -145,7 +152,7 @@ export function FocusModeModal({
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
                 >
                   {running ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
-                  {running ? "Pause" : "Start"}
+                  {running ? t("focus.pause") : t("focus.start")}
                 </button>
                 <button
                   type="button"
@@ -153,7 +160,7 @@ export function FocusModeModal({
                     setRunning(false);
                     setSecondsLeft(25 * 60);
                   }}
-                  aria-label="Reset timer to 25 minutes"
+                  aria-label={t("focus.resetAria")}
                   className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border px-3 py-2 text-sm font-medium"
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
@@ -169,7 +176,7 @@ export function FocusModeModal({
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <Coffee className="h-3.5 w-3.5" aria-hidden="true" />
-                  5m Break
+                  {t("focus.fiveMinBreak")}
                 </button>
               </div>
             </div>
@@ -182,7 +189,7 @@ export function FocusModeModal({
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
               >
                 <Check className="h-4 w-4" aria-hidden="true" />
-                Complete & Next
+                {t("focus.completeNext")}
               </button>
               {pendingTasks.length > 1 && (
                 <button
@@ -192,7 +199,7 @@ export function FocusModeModal({
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <SkipForward className="h-4 w-4" aria-hidden="true" />
-                  Next Task
+                  {t("focus.nextTask")}
                 </button>
               )}
             </div>

@@ -73,15 +73,15 @@ export default function NotificationsPage() {
 
   const requestDesktopPermission = async () => {
     if (typeof Notification === "undefined") {
-      showToast("Desktop notifications are not supported by this browser.");
+      showToast(t("notifications.desktopUnsupported"));
       return;
     }
     const perm = await Notification.requestPermission();
     setPermState(perm);
     if (perm === "granted") {
-      showToast("Desktop notifications enabled!");
+      showToast(t("notifications.desktopEnabledToast"));
     } else {
-      showToast("Notification permission was not granted.");
+      showToast(t("notifications.permissionNotGranted"));
     }
   };
 
@@ -97,7 +97,7 @@ export default function NotificationsPage() {
       body: JSON.stringify({ action }),
     });
     if (res.ok) {
-      showToast("Updated task reminder.");
+      showToast(t("notifications.updatedReminderToast"));
       await refreshNotifications();
       await loadFull();
     }

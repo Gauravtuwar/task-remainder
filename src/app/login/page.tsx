@@ -124,8 +124,8 @@ function LoginFormInner() {
                   className="mt-2 inline-flex items-center gap-1.5 font-bold underline disabled:opacity-60"
                 >
                   {resendingVerification
-                    ? "Sending verification email..."
-                    : "Resend verification email"}
+                    ? t("auth.sendingBtn")
+                    : t("auth.resendVerifyBtn")}
                 </button>
               )}
             </div>

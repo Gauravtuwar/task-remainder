@@ -115,7 +115,7 @@ export default function AllTasksPage() {
       }),
     });
     if (res.ok) {
-      showToast(`Added template "${tpl.title}" for today.`);
+      showToast(t("tasks.templateAddedToast", { title: tpl.title }));
       loadTasks();
       refreshNotifications();
     }

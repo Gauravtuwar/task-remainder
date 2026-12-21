@@ -68,7 +68,7 @@ export default function RoutinesPage() {
     });
     if (res.ok) {
       setTitle("");
-      showToast("Routine step added.");
+      showToast(t("routines.addedToast"));
       loadRoutines();
     }
   };
@@ -81,7 +81,7 @@ export default function RoutinesPage() {
   const removeRoutine = async (id: string) => {
     const res = await fetch(`/api/routines/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (res.ok) {
-      showToast("Routine step removed.");
+      showToast(t("routines.removedToast"));
       loadRoutines();
     }
   };
@@ -94,7 +94,7 @@ export default function RoutinesPage() {
         body: JSON.stringify(item),
       });
     }
-    showToast("Starter daily routines added.");
+    showToast(t("routines.starterAddedToast"));
     loadRoutines();
   };
 
@@ -103,9 +103,9 @@ export default function RoutinesPage() {
     label: string;
     icon: typeof Sunrise;
   }> = [
-    { key: "morning", label: "Morning Routine", icon: Sunrise },
-    { key: "afternoon", label: "Afternoon Routine", icon: Sun },
-    { key: "evening", label: "Evening Routine", icon: Moon },
+    { key: "morning", label: t("tasks.morning"), icon: Sunrise },
+    { key: "afternoon", label: t("tasks.afternoon"), icon: Sun },
+    { key: "evening", label: t("tasks.evening"), icon: Moon },
   ];
 
   return (
@@ -148,7 +148,7 @@ export default function RoutinesPage() {
                 className="min-h-[40px] rounded-xl border px-4 py-1.5 text-xs font-semibold"
                 style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
               >
-                Add Starter Routine Ideas
+                {t("routines.addStarterIdeas")}
               </button>
             )}
           </div>
@@ -167,7 +167,7 @@ export default function RoutinesPage() {
         >
           <div className="sm:col-span-3">
             <label htmlFor="routine-period" className="mb-1 block text-xs font-semibold">
-              Part of day
+              {t("routines.partOfDay")}
             </label>
             <select
               id="routine-period"
@@ -176,14 +176,14 @@ export default function RoutinesPage() {
               className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             >
-              <option value="morning">Morning</option>
-              <option value="afternoon">Afternoon</option>
-              <option value="evening">Evening</option>
+              <option value="morning">{t("tasks.morning")}</option>
+              <option value="afternoon">{t("tasks.afternoon")}</option>
+              <option value="evening">{t("tasks.evening")}</option>
             </select>
           </div>
           <div className="sm:col-span-4">
             <label htmlFor="routine-title" className="mb-1 block text-xs font-semibold">
-              Routine step
+              {t("routines.routineStep")}
             </label>
             <input
               id="routine-title"
@@ -191,14 +191,14 @@ export default function RoutinesPage() {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Read 15 pages or Take evening vitamins"
+              placeholder={t("routines.routinePlaceholder")}
               className="min-h-[44px] w-full rounded-xl border px-3.5 text-sm"
               style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
             />
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="routine-time" className="mb-1 block text-xs font-semibold">
-              Time
+              {t("routines.timeLabel")}
             </label>
             <input
               id="routine-time"
@@ -211,7 +211,7 @@ export default function RoutinesPage() {
           </div>
           <div className="sm:col-span-1">
             <label htmlFor="routine-dur" className="mb-1 block text-xs font-semibold">
-              Min
+              {t("routines.minutesShort")}
             </label>
             <input
               id="routine-dur"
@@ -231,7 +231,7 @@ export default function RoutinesPage() {
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Add
+              {t("common.add")}
             </button>
           </div>
         </form>
@@ -254,7 +254,7 @@ export default function RoutinesPage() {
 
                 {list.length === 0 ? (
                   <p className="py-6 text-center text-xs" style={{ color: "var(--text-muted)" }}>
-                    No {p.key} steps yet.
+                    {t("routines.noStepsPeriod", { period: p.label })}
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2.5">
@@ -290,14 +290,14 @@ export default function RoutinesPage() {
                                 {r.title}
                               </p>
                               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                                {r.timeSlot} · {r.durationMinutes} min
+                                {r.timeSlot} · {r.durationMinutes} {t("routines.unitMin")}
                               </p>
                             </div>
                           </button>
                           <button
                             type="button"
                             onClick={() => removeRoutine(r.id)}
-                            aria-label={`Remove ${r.title}`}
+                            aria-label={`${t("common.delete")} ${r.title}`}
                             className="rounded-lg p-1.5 text-red-700 hover:bg-red-50"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />

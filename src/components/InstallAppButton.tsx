@@ -5,7 +5,7 @@ import { CheckCircle2, Download, Smartphone } from "lucide-react";
 import { useSeasona } from "./SeasonaProvider";
 
 export function InstallAppButton() {
-  const { canInstallApp, isAppInstalled, promptInstallApp } = useSeasona();
+  const { canInstallApp, isAppInstalled, promptInstallApp, t } = useSeasona();
 
   if (isAppInstalled) {
     return (
@@ -14,9 +14,9 @@ export function InstallAppButton() {
         style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
       >
         <div>
-          <p className="text-sm font-bold">TASKER App Installed</p>
+          <p className="text-sm font-bold">{t("common.installInstalledTitle")}</p>
           <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            Running in standalone app mode on this device.
+            {t("common.installInstalledDesc")}
           </p>
         </div>
         <span
@@ -24,7 +24,7 @@ export function InstallAppButton() {
           style={{ backgroundColor: "var(--badge-success-bg)", color: "var(--badge-success-text)" }}
         >
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          Installed
+          {t("common.installedBadge")}
         </span>
       </div>
     );
@@ -38,12 +38,12 @@ export function InstallAppButton() {
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-sm font-bold">
           <Smartphone className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} aria-hidden="true" />
-          Install TASKER on This Device
+          {t("common.installTitle")}
         </p>
         <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
           {canInstallApp
-            ? "Install TASKER as a fast standalone desktop or Android app window."
-            : "In Chrome or Edge on laptop/Android, use the address-bar Install icon or browser menu (Install TASKER / Add to Home screen). On Safari macOS/iOS, choose Share -> Add to Dock or Home Screen."}
+            ? t("common.installPromptDesc")
+            : t("common.installManualDesc")}
         </p>
       </div>
       {canInstallApp && (
@@ -54,7 +54,7 @@ export function InstallAppButton() {
           style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
         >
           <Download className="h-4 w-4" aria-hidden="true" />
-          Install TASKER
+          {t("common.installBtn")}
         </button>
       )}
     </div>

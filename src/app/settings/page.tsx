@@ -175,7 +175,7 @@ export default function SettingsPage() {
       const data = await readResponseJson<{ error?: string }>(res);
       if (!res.ok) throw new Error(data?.error || "Could not update profile.");
       await refreshUser();
-      showToast("Profile updated.");
+      showToast(t("settings.profileUpdatedToast"));
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Update failed.");
     } finally {
@@ -209,11 +209,11 @@ export default function SettingsPage() {
 
   const handleToggleWebPush = async () => {
     if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) {
-      showToast("Web Push is not supported in this browser.");
+      showToast(t("settings.pushUnsupported"));
       return;
     }
     if (!capabilities.webPushConfigured || !capabilities.vapidPublicKey) {
-      showToast("Web Push requires VAPID keys configured on the server (.env.local).");
+      showToast(t("settings.pushNoVapid"));
       return;
     }
 
@@ -229,13 +229,13 @@ export default function SettingsPage() {
         await sub.unsubscribe();
       }
       setPushSubscribed(false);
-      showToast("Web Push unsubscribed.");
+      showToast(t("settings.pushUnsubscribed"));
       return;
     }
 
     const perm = await Notification.requestPermission();
     if (perm !== "granted") {
-      showToast("Notification permission was not granted.");
+      showToast(t("notifications.permissionNotGranted"));
       return;
     }
 
@@ -250,7 +250,7 @@ export default function SettingsPage() {
       body: JSON.stringify(json),
     });
     setPushSubscribed(true);
-    showToast("Web Push enabled for background reminders!");
+    showToast(t("settings.pushEnabledToast"));
   };
 
   const handleDeleteAccount = async () => {
@@ -290,9 +290,9 @@ export default function SettingsPage() {
         return;
       }
       setActiveDevices((prev) => prev.filter((item) => item.id !== sessionId));
-      showToast("Device signed out.");
+      showToast(t("settings.deviceSignedOut"));
     } catch {
-      showToast("Network error while signing out device.");
+      showToast(t("settings.deviceSignOutError"));
     } finally {
       setRevokingSessionId(null);
     }
