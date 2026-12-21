@@ -10,11 +10,21 @@ import { formatLocalizedNumber, translateCategoryName } from "@/lib/i18n";
 
 const SocialLeaderboardSection = dynamic(
   () => import("@/components/SocialLeaderboardSection").then((m) => m.SocialLeaderboardSection),
-  { ssr: false },
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 animate-pulse rounded-2xl border" style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }} />
+    ),
+  },
 );
 const WeeklyReportSection = dynamic(
   () => import("@/components/WeeklyReportSection").then((m) => m.WeeklyReportSection),
-  { ssr: false },
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 animate-pulse rounded-2xl border" style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }} />
+    ),
+  },
 );
 
 interface InsightsData {
@@ -108,7 +118,25 @@ export default function InsightsPage() {
         ) : activeTab === "reports" ? (
           <WeeklyReportSection />
         ) : !insights ? (
-          <div className="h-40 animate-pulse rounded-2xl" style={{ backgroundColor: "var(--bg-surface-soft)" }} />
+          <div className="space-y-6" aria-hidden="true">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-[104px] animate-pulse rounded-2xl border"
+                  style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+                />
+              ))}
+            </div>
+            <div
+              className="h-[296px] animate-pulse rounded-2xl border"
+              style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+            />
+            <div
+              className="h-[180px] animate-pulse rounded-2xl border"
+              style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+            />
+          </div>
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

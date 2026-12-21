@@ -6,7 +6,6 @@ import {
   markAllNotificationsRead,
 } from "@/lib/db/repository";
 import { dbAll } from "@/lib/db/client";
-import { isTaskOverdue } from "@/lib/dates";
 import { processDueReminders } from "@/lib/reminders";
 
 export async function GET(request: Request) {
@@ -16,23 +15,20 @@ export async function GET(request: Request) {
   // Deliver any due or missed reminders for this user cleanly (deduplicated)
   const delivery = await processDueReminders({ userId: auth.user.id });
 
-  const notifications = await listNotifications(auth.user.id, 80);
+  const [notifications, upcomingReminders, missedTasks] = await Promise.all([
+    listNotifications(auth.user.id, 80),
+    dbAll<Record<string, unknown>>(
+      `SELECT r.id, r.task_id, r.trigger_at, r.offset_minutes, r.status, t.title, t.scheduled_date, t.start_time, t.category_name
+       FROM reminders r
+       JOIN tasks t ON t.id = r.task_id
+       WHERE r.user_id = ? AND r.status IN ('scheduled', 'snoozed') AND t.status = 'pending'
+       ORDER BY r.trigger_at ASC
+       LIMIT 20`,
+      auth.user.id,
+    ),
+    listTasks(auth.user.id, { filter: "overdue", timezone: auth.user.profile.timezone }),
+  ]);
   const unreadCount = notifications.filter((n) => !n.isRead).length;
-
-  const upcomingReminders = await dbAll<Record<string, unknown>>(
-    `SELECT r.id, r.task_id, r.trigger_at, r.offset_minutes, r.status, t.title, t.scheduled_date, t.start_time, t.category_name
-     FROM reminders r
-     JOIN tasks t ON t.id = r.task_id
-     WHERE r.user_id = ? AND r.status IN ('scheduled', 'snoozed') AND t.status = 'pending'
-     ORDER BY r.trigger_at ASC
-     LIMIT 20`,
-    auth.user.id,
-  );
-
-  const allTasks = await listTasks(auth.user.id, { timezone: auth.user.profile.timezone });
-  const missedTasks = allTasks.filter((t) =>
-    isTaskOverdue(t.scheduledDate, t.startTime, t.status, auth.user.profile.timezone),
-  );
 
   return NextResponse.json({
     notifications,

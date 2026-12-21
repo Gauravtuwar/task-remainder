@@ -26,6 +26,7 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
     notificationId?: string;
   } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const busyActionRef = useRef(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -51,29 +52,35 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
     notificationId: string,
     action: "complete" | "snooze_5" | "snooze_15" | "snooze_30" | "tomorrow" | "skip",
   ) => {
-    const res = await fetch(
-      `/api/tasks/${encodeURIComponent(taskId)}/action?notificationId=${encodeURIComponent(notificationId)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      },
-    );
-    const d = (await res.json().catch(() => ({}))) as { error?: string };
-    if (res.ok) {
-      const label =
-        action === "complete"
-          ? "Task marked complete."
-          : action === "tomorrow"
-            ? "Moved to tomorrow."
-            : action === "skip"
-              ? "Task skipped."
-              : "Snoozed reminder.";
-      showToast(label);
-      await refreshNotifications();
-      onTaskMutated?.();
-    } else if (d.error) {
-      showToast(d.error);
+    if (busyActionRef.current) return;
+    busyActionRef.current = true;
+    try {
+      const res = await fetch(
+        `/api/tasks/${encodeURIComponent(taskId)}/action?notificationId=${encodeURIComponent(notificationId)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        },
+      );
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.ok) {
+        const label =
+          action === "complete"
+            ? t("common.completed")
+            : action === "tomorrow"
+              ? t("tasks.movedTomorrowToast")
+              : action === "skip"
+                ? t("tasks.skippedToast")
+                : t("tasks.snoozedToast");
+        showToast(label);
+        await refreshNotifications();
+        onTaskMutated?.();
+      } else if (d.error) {
+        showToast(d.error);
+      }
+    } finally {
+      busyActionRef.current = false;
     }
   };
 
@@ -83,7 +90,9 @@ export function NotificationBellPanel({ onTaskMutated }: { onTaskMutated?: () =>
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        aria-label={`Notifications, ${unreadCount} unread`}
+        aria-label={t("notifications.unreadCount", {
+          count: formatLocalizedNumber(language, unreadCount),
+        })}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:opacity-90 sm:min-h-[44px] sm:min-w-[44px]"
         style={{
           backgroundColor: "var(--bg-surface)",

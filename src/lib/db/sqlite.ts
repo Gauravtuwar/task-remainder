@@ -491,10 +491,13 @@ function initSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS idx_tasks_user_status_date ON tasks(user_id, status, scheduled_date);
     CREATE INDEX IF NOT EXISTS idx_gem_tx_user ON gem_transactions(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_gem_tx_user_type_created ON gem_transactions(user_id, tx_type, created_at);
     CREATE INDEX IF NOT EXISTS idx_activity_user ON digital_activity_sessions(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_group_members_user ON friend_group_members(user_id, group_id);
     CREATE INDEX IF NOT EXISTS idx_habits_user ON habits(user_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_habits_user_active ON habits(user_id, is_active, created_at);
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);

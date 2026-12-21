@@ -14,10 +14,12 @@ export async function GET(request: Request) {
       ? auth.user.profile.timezone
       : clientTz || auth.user.profile.timezone || "UTC";
 
-  const streak = await evaluateUserStreak(auth.user.id, tz);
-  const fines = await listStreakFines(auth.user.id);
-  const gems = await getUserGems(auth.user.id);
-  const gemTransactions = await listGemTransactions(auth.user.id, 20);
+  const [streak, fines, gems, gemTransactions] = await Promise.all([
+    evaluateUserStreak(auth.user.id, tz),
+    listStreakFines(auth.user.id),
+    getUserGems(auth.user.id),
+    listGemTransactions(auth.user.id, 20),
+  ]);
 
   const razorpayConfigured = Boolean(
     process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET,

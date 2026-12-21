@@ -630,15 +630,23 @@ export async function inspectSessionByToken(
     return { user: null, expired: true, expiredReason };
   }
 
-  if (options?.touchActivity) {
-    await dbRun(
-      "UPDATE sessions SET last_activity_at = ? WHERE id = ?",
-      new Date(nowMs).toISOString(),
-      sessionRow.id,
-    );
-  }
+  const lastActivityMs = sessionRow.last_activity_at
+    ? Date.parse(sessionRow.last_activity_at)
+    : Number.NaN;
+  const shouldTouchActivity =
+    Boolean(options?.touchActivity) &&
+    (!Number.isFinite(lastActivityMs) || Math.abs(nowMs - lastActivityMs) >= 5 * 60_000);
 
-  const user = await getAuthenticatedUserById(sessionRow.user_id);
+  const [, user] = await Promise.all([
+    shouldTouchActivity
+      ? dbRun(
+          "UPDATE sessions SET last_activity_at = ? WHERE id = ?",
+          new Date(nowMs).toISOString(),
+          sessionRow.id,
+        )
+      : Promise.resolve(undefined),
+    getAuthenticatedUserById(sessionRow.user_id),
+  ]);
   return { user, expired: false, expiredReason: null, sessionId: sessionRow.id };
 }
 
@@ -1113,19 +1121,20 @@ export async function listTasks(
   const tomorrow = addDaysToDateString(today, 1);
   const weekEnd = addDaysToDateString(today, 7);
 
-  const rows = await dbAll<Record<string, unknown>>(
-    `SELECT t.*,
-            (SELECT r.offset_minutes FROM reminders r WHERE r.task_id = t.id AND r.status IN ('scheduled', 'snoozed') ORDER BY r.trigger_at ASC LIMIT 1) as reminder_offset
-     FROM tasks t
-     WHERE t.user_id = ?
-     ORDER BY t.scheduled_date ASC, COALESCE(t.start_time, '23:59') ASC, t.created_at DESC`,
-    userId,
-  );
-
-  const rulesRows = await dbAll<Record<string, unknown>>(
-    "SELECT * FROM recurring_rules WHERE user_id = ?",
-    userId,
-  );
+  const [rows, rulesRows] = await Promise.all([
+    dbAll<Record<string, unknown>>(
+      `SELECT t.*,
+              (SELECT r.offset_minutes FROM reminders r WHERE r.task_id = t.id AND r.status IN ('scheduled', 'snoozed') ORDER BY r.trigger_at ASC LIMIT 1) as reminder_offset
+       FROM tasks t
+       WHERE t.user_id = ?
+       ORDER BY t.scheduled_date ASC, COALESCE(t.start_time, '23:59') ASC, t.created_at DESC`,
+      userId,
+    ),
+    dbAll<Record<string, unknown>>(
+      "SELECT * FROM recurring_rules WHERE user_id = ?",
+      userId,
+    ),
+  ]);
   const ruleMap = new Map(rulesRows.map((r) => [String(r.id), mapRecurringRule(r)]));
 
   return rows
@@ -2168,17 +2177,47 @@ export async function deleteNote(userId: string, noteId: string): Promise<boolea
 }
 
 export async function getProductivityInsights(userId: string, timezone = "UTC") {
-  const tasks = await listTasks(userId, { timezone });
+  const [tasks, records] = await Promise.all([
+    listTasks(userId, { timezone }),
+    listProductivityRecords(userId),
+  ]);
   const today = getTodayDateString(timezone);
   const weekStart = addDaysToDateString(today, -6);
 
-  const todayTasks = tasks.filter((t) => t.scheduledDate === today);
-  const completedToday = todayTasks.filter((t) => t.status === "completed").length;
-  const pendingTotal = tasks.filter((t) => t.status === "pending").length;
-  const overdueTotal = tasks.filter((t) =>
-    isTaskOverdue(t.scheduledDate, t.startTime, t.status, timezone),
-  ).length;
+  let completedToday = 0;
+  let pendingTotal = 0;
+  let overdueTotal = 0;
+  let weekTotal = 0;
+  let weekCompleted = 0;
+  const byCategory: Record<string, { total: number; completed: number }> = {};
+  const byDate = new Map<string, { total: number; completed: number }>();
 
+  for (const t of tasks) {
+    if (t.scheduledDate === today && t.status === "completed") completedToday += 1;
+    if (t.status === "pending") pendingTotal += 1;
+    if (isTaskOverdue(t.scheduledDate, t.startTime, t.status, timezone)) overdueTotal += 1;
+    if (t.scheduledDate >= weekStart && t.scheduledDate <= today) {
+      weekTotal += 1;
+      if (t.status === "completed") weekCompleted += 1;
+    }
+
+    const catBucket = byCategory[t.categoryName] ?? (byCategory[t.categoryName] = { total: 0, completed: 0 });
+    catBucket.total += 1;
+    if (t.status === "completed") catBucket.completed += 1;
+
+    const dateBucket = byDate.get(t.scheduledDate);
+    if (dateBucket) {
+      dateBucket.total += 1;
+      if (t.status === "completed") dateBucket.completed += 1;
+    } else {
+      byDate.set(t.scheduledDate, {
+        total: 1,
+        completed: t.status === "completed" ? 1 : 0,
+      });
+    }
+  }
+
+  const todayStats = byDate.get(today) ?? { total: 0, completed: 0 };
   const last7Days: Array<{
     date: string;
     label: string;
@@ -2189,8 +2228,9 @@ export async function getProductivityInsights(userId: string, timezone = "UTC") 
 
   for (let i = 6; i >= 0; i -= 1) {
     const d = addDaysToDateString(today, -i);
-    const dayTasks = tasks.filter((t) => t.scheduledDate === d);
-    const done = dayTasks.filter((t) => t.status === "completed").length;
+    const dayBucket = byDate.get(d);
+    const total = dayBucket?.total ?? 0;
+    const done = dayBucket?.completed ?? 0;
     const label = new Intl.DateTimeFormat("en-US", {
       weekday: "short",
       timeZone: "UTC",
@@ -2198,30 +2238,19 @@ export async function getProductivityInsights(userId: string, timezone = "UTC") 
     last7Days.push({
       date: d,
       label,
-      total: dayTasks.length,
+      total,
       completed: done,
-      rate: dayTasks.length > 0 ? Math.round((done / dayTasks.length) * 100) : 0,
+      rate: total > 0 ? Math.round((done / total) * 100) : 0,
     });
   }
 
-  const weekTasks = tasks.filter((t) => t.scheduledDate >= weekStart && t.scheduledDate <= today);
-  const weekCompleted = weekTasks.filter((t) => t.status === "completed").length;
   const weeklyCompletionRate =
-    weekTasks.length > 0 ? Math.round((weekCompleted / weekTasks.length) * 100) : 0;
-
-  const byCategory: Record<string, { total: number; completed: number }> = {};
-  for (const t of tasks) {
-    if (!byCategory[t.categoryName]) {
-      byCategory[t.categoryName] = { total: 0, completed: 0 };
-    }
-    byCategory[t.categoryName].total += 1;
-    if (t.status === "completed") byCategory[t.categoryName].completed += 1;
-  }
+    weekTotal > 0 ? Math.round((weekCompleted / weekTotal) * 100) : 0;
 
   const mostProductiveDay = [...last7Days].sort((a, b) => b.completed - a.completed)[0] || null;
 
   return {
-    todayTotal: todayTasks.length,
+    todayTotal: todayStats.total,
     completedToday,
     pendingTotal,
     overdueTotal,
@@ -2229,7 +2258,7 @@ export async function getProductivityInsights(userId: string, timezone = "UTC") 
     mostProductiveDay,
     last7Days,
     byCategory,
-    records: await listProductivityRecords(userId),
+    records,
   };
 }
 
@@ -2571,45 +2600,60 @@ export async function evaluateUserStreak(
   const prevLongest = Number(row.longest_streak ?? 0);
   const longestStreak = Math.max(prevLongest, currentStreak);
   const nextProtectedDates = Array.from(protectedSet).sort();
+  const nextProtectedJson = JSON.stringify(nextProtectedDates);
+  const prevCurrent = Number(row.current_streak ?? 0);
+  const prevLastActive = row.last_active_date ? String(row.last_active_date) : null;
+  const prevIsFrozen = Boolean(row.is_frozen);
+  const prevFrozenDate = row.frozen_date ? String(row.frozen_date) : null;
+  const prevFreezesOwned = Number(row.streak_freezes_owned ?? 0);
+  const prevProtectedJson = JSON.stringify([...protectedDates].sort());
 
-  await dbRun(
-    `UPDATE user_streaks SET
-      current_streak = ?, longest_streak = ?, last_active_date = ?,
-      is_frozen = ?, frozen_date = ?, streak_freezes_owned = ?, protected_dates_json = ?, updated_at = ?
-     WHERE user_id = ?`,
-    currentStreak,
-    longestStreak,
-    latestActive,
-    dbBool(isFrozen),
-    frozenDate,
-    streakFreezesOwned,
-    JSON.stringify(nextProtectedDates),
-    ts,
-    userId,
-  );
+  const changed =
+    prevCurrent !== currentStreak ||
+    prevLongest !== longestStreak ||
+    prevLastActive !== latestActive ||
+    prevIsFrozen !== isFrozen ||
+    prevFrozenDate !== frozenDate ||
+    prevFreezesOwned !== streakFreezesOwned ||
+    prevProtectedJson !== nextProtectedJson;
 
-  const updated = (await dbGet<Record<string, unknown>>(
-    "SELECT * FROM user_streaks WHERE user_id = ?",
-    userId,
-  ))!;
+  let effectiveUpdatedAt = String(row.updated_at || ts);
+  if (changed) {
+    effectiveUpdatedAt = ts;
+    await dbRun(
+      `UPDATE user_streaks SET
+        current_streak = ?, longest_streak = ?, last_active_date = ?,
+        is_frozen = ?, frozen_date = ?, streak_freezes_owned = ?, protected_dates_json = ?, updated_at = ?
+       WHERE user_id = ?`,
+      currentStreak,
+      longestStreak,
+      latestActive,
+      dbBool(isFrozen),
+      frozenDate,
+      streakFreezesOwned,
+      nextProtectedJson,
+      ts,
+      userId,
+    );
+  }
 
   return {
-    id: String(updated.id),
-    userId: String(updated.user_id),
-    currentStreak: Number(updated.current_streak),
-    longestStreak: Number(updated.longest_streak),
-    lastActiveDate: updated.last_active_date ? String(updated.last_active_date) : null,
-    isFrozen: Boolean(updated.is_frozen),
-    frozenDate: updated.frozen_date ? String(updated.frozen_date) : null,
+    id: String(row.id),
+    userId: String(row.user_id),
+    currentStreak,
+    longestStreak,
+    lastActiveDate: latestActive,
+    isFrozen,
+    frozenDate,
     recoveredDates,
     protectedDates: nextProtectedDates,
-    streakFreezesOwned: Number(updated.streak_freezes_owned ?? 0),
-    totalFinesPaidInr: Number(updated.total_fines_paid_inr ?? 0),
-    unfreezeCount: Number(updated.unfreeze_count ?? 0),
+    streakFreezesOwned,
+    totalFinesPaidInr: Number(row.total_fines_paid_inr ?? 0),
+    unfreezeCount: Number(row.unfreeze_count ?? 0),
     completedTodayCount,
     todayDate: today,
     fineAmountInr: STREAK_FINE_INR,
-    updatedAt: String(updated.updated_at),
+    updatedAt: effectiveUpdatedAt,
   };
 }
 

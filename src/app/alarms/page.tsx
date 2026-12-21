@@ -59,15 +59,24 @@ function getToneTranslationKey(id: AlarmRingtoneId): string {
 function AlarmsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, capabilities, showToast, triggerAlarmPreview, language, t } = useSeasona();
+  const {
+    user,
+    capabilities,
+    showToast,
+    triggerAlarmPreview,
+    alarms,
+    nextAlarm,
+    alarmsLoaded,
+    refreshAlarms,
+    language,
+    t,
+  } = useSeasona();
 
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = getTodayDateString(tz);
 
-  const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
-  const [nextAlarm, setNextAlarm] = useState<AlarmRecord | null>(null);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !alarmsLoaded);
   const [nowTick, setNowTick] = useState(() => new Date());
 
   // Form modal/card state
@@ -97,23 +106,13 @@ function AlarmsPageInner() {
 
   const loadData = useCallback(async () => {
     try {
-      const [alarmsRes, tasksRes] = await Promise.all([
-        fetch("/api/alarms", { cache: "no-store" }),
+      const [, tasksRes] = await Promise.all([
+        refreshAlarms({ ifStaleMs: 10_000 }),
         fetch("/api/tasks?filter=pending", { cache: "no-store" }),
       ]);
-      if (alarmsRes.status === 401 || tasksRes.status === 401) {
+      if (tasksRes.status === 401) {
         router.push("/login");
         return;
-      }
-      if (alarmsRes.ok) {
-        const d = await readResponseJson<{
-          alarms?: AlarmRecord[];
-          nextAlarm?: AlarmRecord | null;
-        }>(alarmsRes);
-        if (d) {
-          setAlarms(d.alarms || []);
-          setNextAlarm(d.nextAlarm || null);
-        }
       }
       if (tasksRes.ok) {
         const td = await readResponseJson<{ tasks?: TaskRecord[] }>(tasksRes);
@@ -124,7 +123,7 @@ function AlarmsPageInner() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [refreshAlarms, router]);
 
   useEffect(() => {
     const init = setTimeout(() => {
@@ -134,14 +133,9 @@ function AlarmsPageInner() {
       void loadData();
     }, 0);
     const tick = setInterval(() => setNowTick(new Date()), 30_000);
-    const onUpdated = () => {
-      void loadData();
-    };
-    window.addEventListener("tasker:alarms-updated", onUpdated);
     return () => {
       clearTimeout(init);
       clearInterval(tick);
-      window.removeEventListener("tasker:alarms-updated", onUpdated);
       alarmAudioPlayer.stop();
     };
   }, [loadData]);

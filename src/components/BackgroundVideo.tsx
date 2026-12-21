@@ -42,10 +42,11 @@ export function BackgroundVideo({
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
+    const isNarrow = window.innerWidth < 768;
     if (typeof win.requestIdleCallback === "function") {
-      idleId = win.requestIdleCallback(() => setEmbedReady(true), { timeout: 1400 });
+      idleId = win.requestIdleCallback(() => setEmbedReady(true), { timeout: isNarrow ? 1800 : 1200 });
     } else {
-      fallbackTimer = setTimeout(() => setEmbedReady(true), 900);
+      fallbackTimer = setTimeout(() => setEmbedReady(true), isNarrow ? 1400 : 850);
     }
 
     return () => {

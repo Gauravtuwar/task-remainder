@@ -81,6 +81,10 @@ interface SeasonaContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
   triggerAlarmPreview: (alarm: AlarmRecord) => void;
+  alarms: AlarmRecord[];
+  nextAlarm: AlarmRecord | null;
+  alarmsLoaded: boolean;
+  refreshAlarms: (options?: { force?: boolean; ifStaleMs?: number }) => Promise<void>;
 }
 
 const SeasonaContext = createContext<SeasonaContextValue | null>(null);
@@ -130,6 +134,10 @@ export function SeasonaProvider({
     occurrenceKey: string;
   } | null>(null);
 
+  const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
+  const [nextAlarm, setNextAlarm] = useState<AlarmRecord | null>(null);
+  const [alarmsLoaded, setAlarmsLoaded] = useState(false);
+
   const userRef = useRef<AuthenticatedSessionUser | null>(initialUser);
   const guestHydratedRef = useRef<boolean>(false);
   const languageRef = useRef<AppLanguage>("en");
@@ -140,6 +148,10 @@ export function SeasonaProvider({
   const notifInitRef = useRef<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightNotifRef = useRef<Promise<void> | null>(null);
+  const inFlightAlarmsRef = useRef<Promise<void> | null>(null);
+  const lastAlarmsSyncAtRef = useRef<number>(0);
+  const alarmsLoadedRef = useRef<boolean>(false);
   const ringingRef = useRef(ringingAlarm);
   useEffect(() => {
     ringingRef.current = ringingAlarm;
@@ -303,62 +315,71 @@ export function SeasonaProvider({
   const refreshNotifications = useCallback(async () => {
     const activeUser = userRef.current;
     if (!activeUser) return;
-    try {
-      const res = await fetch("/api/notifications", { cache: "no-store" });
-      if (res.status === 401) {
-        const d = await readResponseJson<{ sessionExpired?: boolean }>(res);
-        if (d?.sessionExpired) {
-          redirectToExpiredLogin();
+    if (inFlightNotifRef.current) {
+      return inFlightNotifRef.current;
+    }
+    const run = (async () => {
+      try {
+        const res = await fetch("/api/notifications", { cache: "no-store" });
+        if (res.status === 401) {
+          const d = await readResponseJson<{ sessionExpired?: boolean }>(res);
+          if (d?.sessionExpired) {
+            redirectToExpiredLogin();
+          }
+          return;
         }
-        return;
-      }
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        notifications: NotificationRecord[];
-        unreadCount: number;
-        newlyDelivered?: number;
-      };
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          notifications: NotificationRecord[];
+          unreadCount: number;
+          newlyDelivered?: number;
+        };
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unreadCount || 0);
 
-      const hasNewArrival =
-        (data.newlyDelivered && data.newlyDelivered > 0) ||
-        (notifInitRef.current && data.unreadCount > lastUnreadRef.current);
+        const hasNewArrival =
+          (data.newlyDelivered && data.newlyDelivered > 0) ||
+          (notifInitRef.current && data.unreadCount > lastUnreadRef.current);
 
-      if (hasNewArrival) {
-        setBellRinging(true);
-        setTimeout(() => setBellRinging(false), 2800);
-        if (activeUser.preferences.soundEnabled) {
-          playNotificationSound(
-            activeUser.preferences.soundChoice,
-            activeUser.preferences.soundVolume,
-          );
-        }
-        if (data.notifications?.[0]) {
-          showToast(`🔔 ${data.notifications[0].title}`);
-        }
-        if (
-          activeUser.preferences.desktopNotifications &&
-          typeof Notification !== "undefined" &&
-          Notification.permission === "granted" &&
-          data.notifications?.[0]
-        ) {
-          try {
-            new Notification(data.notifications[0].title, {
-              body: data.notifications[0].body,
-              icon: "/icons/icon-192.png",
-              tag: data.notifications[0].id,
-            });
-          } catch {
-            // fallback handled by Service Worker when available
+        if (hasNewArrival) {
+          setBellRinging(true);
+          setTimeout(() => setBellRinging(false), 2800);
+          if (activeUser.preferences.soundEnabled) {
+            playNotificationSound(
+              activeUser.preferences.soundChoice,
+              activeUser.preferences.soundVolume,
+            );
+          }
+          if (data.notifications?.[0]) {
+            showToast(`🔔 ${data.notifications[0].title}`);
+          }
+          if (
+            activeUser.preferences.desktopNotifications &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted" &&
+            data.notifications?.[0]
+          ) {
+            try {
+              new Notification(data.notifications[0].title, {
+                body: data.notifications[0].body,
+                icon: "/icons/icon-192.png",
+                tag: data.notifications[0].id,
+              });
+            } catch {
+              // fallback handled by Service Worker when available
+            }
           }
         }
+        notifInitRef.current = true;
+        lastUnreadRef.current = data.unreadCount || 0;
+      } catch {
+        // offline
+      } finally {
+        inFlightNotifRef.current = null;
       }
-      notifInitRef.current = true;
-      lastUnreadRef.current = data.unreadCount || 0;
-    } catch {
-      // offline
-    }
+    })();
+    inFlightNotifRef.current = run;
+    return run;
   }, [showToast, redirectToExpiredLogin]);
 
   const userId = user?.id ?? null;
@@ -487,66 +508,96 @@ export function SeasonaProvider({
     }
   }, []);
 
-  const syncAlarmsScheduler = useCallback(async () => {
-    if (!userRef.current) return;
-    if (alarmTimerRef.current) {
-      clearTimeout(alarmTimerRef.current);
-      alarmTimerRef.current = null;
-    }
-    try {
-      const res = await fetch("/api/alarms", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await readResponseJson<{
-        alarms?: AlarmRecord[];
-        nextAlarm?: AlarmRecord | null;
-        dueAlarms?: AlarmRecord[];
-      }>(res);
-      if (!data) return;
-
-      // Cross-device sync: if currently ringing alarm was snoozed/dismissed on another device, stop it cleanly
-      const activeRinging = ringingRef.current;
-      if (activeRinging && !activeRinging.previewOnly && data.alarms) {
-        const latest = data.alarms.find((a) => a.id === activeRinging.alarm.id);
-        if (
-          !latest ||
-          !latest.isEnabled ||
-          latest.lastDismissedOccurrenceKey === activeRinging.occurrenceKey ||
-          (latest.activeState === "snoozed" && latest.snoozedUntil)
-        ) {
-          setRingingAlarm(null);
-        }
-      }
-
-      const nowMs = Date.now();
-      const recentMissedWindowMs = 3 * 3_600_000;
-      const dueNow = (data.dueAlarms || []).find((a) => {
-        if (!a.effectiveTriggerAt) return false;
-        const tMs = Date.parse(a.effectiveTriggerAt);
-        return nowMs - tMs <= recentMissedWindowMs;
-      });
-      if (dueNow) {
-        void triggerRealAlarm(dueNow);
+  const syncAlarmsScheduler = useCallback(
+    async (options?: { force?: boolean; ifStaleMs?: number }) => {
+      if (!userRef.current) return;
+      if (
+        !options?.force &&
+        options?.ifStaleMs &&
+        alarmsLoadedRef.current &&
+        Date.now() - lastAlarmsSyncAtRef.current < options.ifStaleMs
+      ) {
         return;
       }
-
-      const next = data.nextAlarm;
-      if (next?.effectiveTriggerAt) {
-        const delayMs = Date.parse(next.effectiveTriggerAt) - Date.now();
-        if (delayMs > 0 && delayMs <= 24 * 3_600_000) {
-          alarmTimerRef.current = setTimeout(() => {
-            void triggerRealAlarm(next);
-          }, delayMs);
-        }
+      if (inFlightAlarmsRef.current && !options?.force) {
+        return inFlightAlarmsRef.current;
       }
-    } catch {
-      // ignore offline
-    }
-  }, [triggerRealAlarm]);
+      if (alarmTimerRef.current) {
+        clearTimeout(alarmTimerRef.current);
+        alarmTimerRef.current = null;
+      }
+      const run = (async () => {
+        try {
+          const res = await fetch("/api/alarms", { cache: "no-store" });
+          if (!res.ok) return;
+          const data = await readResponseJson<{
+            alarms?: AlarmRecord[];
+            nextAlarm?: AlarmRecord | null;
+            dueAlarms?: AlarmRecord[];
+          }>(res);
+          if (!data) return;
+
+          setAlarms(data.alarms || []);
+          setNextAlarm(data.nextAlarm || null);
+          alarmsLoadedRef.current = true;
+          setAlarmsLoaded(true);
+          lastAlarmsSyncAtRef.current = Date.now();
+
+          // Cross-device sync: if currently ringing alarm was snoozed/dismissed on another device, stop it cleanly
+          const activeRinging = ringingRef.current;
+          if (activeRinging && !activeRinging.previewOnly && data.alarms) {
+            const latest = data.alarms.find((a) => a.id === activeRinging.alarm.id);
+            if (
+              !latest ||
+              !latest.isEnabled ||
+              latest.lastDismissedOccurrenceKey === activeRinging.occurrenceKey ||
+              (latest.activeState === "snoozed" && latest.snoozedUntil)
+            ) {
+              setRingingAlarm(null);
+            }
+          }
+
+          const nowMs = Date.now();
+          const recentMissedWindowMs = 3 * 3_600_000;
+          const dueNow = (data.dueAlarms || []).find((a) => {
+            if (!a.effectiveTriggerAt) return false;
+            const tMs = Date.parse(a.effectiveTriggerAt);
+            return nowMs - tMs <= recentMissedWindowMs;
+          });
+          if (dueNow) {
+            void triggerRealAlarm(dueNow);
+            return;
+          }
+
+          const next = data.nextAlarm;
+          if (next?.effectiveTriggerAt) {
+            const delayMs = Date.parse(next.effectiveTriggerAt) - Date.now();
+            if (delayMs > 0 && delayMs <= 24 * 3_600_000) {
+              alarmTimerRef.current = setTimeout(() => {
+                void triggerRealAlarm(next);
+              }, delayMs);
+            }
+          }
+        } catch {
+          // ignore offline
+        } finally {
+          inFlightAlarmsRef.current = null;
+        }
+      })();
+      inFlightAlarmsRef.current = run;
+      return run;
+    },
+    [triggerRealAlarm],
+  );
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) {
+      alarmsLoadedRef.current = false;
+      lastAlarmsSyncAtRef.current = 0;
+      return;
+    }
     const initT = setTimeout(() => {
-      void syncAlarmsScheduler();
+      void syncAlarmsScheduler({ ifStaleMs: 15_000 });
     }, 800);
     const pollT = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
@@ -596,9 +647,14 @@ export function SeasonaProvider({
       toastMessage,
       showToast,
       triggerAlarmPreview,
+      alarms: userId ? alarms : [],
+      nextAlarm: userId ? nextAlarm : null,
+      alarmsLoaded: Boolean(userId && alarmsLoaded),
+      refreshAlarms: syncAlarmsScheduler,
     }),
     [
       user,
+      userId,
       refreshUser,
       activeSeason,
       previewSeason,
@@ -620,6 +676,10 @@ export function SeasonaProvider({
       toastMessage,
       showToast,
       triggerAlarmPreview,
+      alarms,
+      nextAlarm,
+      alarmsLoaded,
+      syncAlarmsScheduler,
     ],
   );
 

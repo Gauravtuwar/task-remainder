@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Flame, Plus, Trash2 } from "lucide-react";
 import type { HabitCategory, HabitRecord } from "@/types/seasona";
@@ -26,6 +26,9 @@ export function HabitTrackerSection() {
   const [frequency, setFrequency] = useState<"daily" | "weekly">("daily");
   const [targetDaysPerWeek, setTargetDaysPerWeek] = useState(7);
   const [reminderTime, setReminderTime] = useState("");
+  const [adding, setAdding] = useState(false);
+  const togglingIdsRef = useRef<Set<string>>(new Set());
+  const deletingIdsRef = useRef<Set<string>>(new Set());
 
   const loadHabits = useCallback(async () => {
     try {
@@ -50,42 +53,86 @@ export function HabitTrackerSection() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    const res = await fetch("/api/habits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: title.trim(),
-        category,
-        frequency,
-        targetDaysPerWeek: frequency === "daily" ? 7 : targetDaysPerWeek,
-        reminderTime: reminderTime || null,
-      }),
-    });
-    if (res.ok) {
-      setTitle("");
-      setReminderTime("");
-      showToast(t("habits.addedToast"));
-      await loadHabits();
+    if (!title.trim() || adding) return;
+    setAdding(true);
+    try {
+      const res = await fetch("/api/habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          category,
+          frequency,
+          targetDaysPerWeek: frequency === "daily" ? 7 : targetDaysPerWeek,
+          reminderTime: reminderTime || null,
+        }),
+      });
+      if (res.ok) {
+        setTitle("");
+        setReminderTime("");
+        showToast(t("habits.addedToast"));
+        await loadHabits();
+      }
+    } finally {
+      setAdding(false);
     }
   };
 
   const handleToggle = async (id: string) => {
-    const res = await fetch(`/api/habits/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    if (res.ok) await loadHabits();
+    if (togglingIdsRef.current.has(id)) return;
+    togglingIdsRef.current.add(id);
+    const snapshot = habits;
+    setHabits((prev) =>
+      prev.map((h) => {
+        if (h.id !== id) return h;
+        const nextDone = !h.completedToday;
+        return {
+          ...h,
+          completedToday: nextDone,
+          currentStreak: nextDone ? h.currentStreak + 1 : Math.max(0, h.currentStreak - 1),
+          weeklyCompletions: nextDone
+            ? h.weeklyCompletions + 1
+            : Math.max(0, h.weeklyCompletions - 1),
+        };
+      }),
+    );
+    try {
+      const res = await fetch(`/api/habits/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        await loadHabits();
+      } else {
+        setHabits(snapshot);
+      }
+    } catch {
+      setHabits(snapshot);
+    } finally {
+      togglingIdsRef.current.delete(id);
+    }
   };
 
   const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/habits/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      showToast(t("habits.removedToast"));
-      await loadHabits();
+    if (deletingIdsRef.current.has(id)) return;
+    deletingIdsRef.current.add(id);
+    const snapshot = habits;
+    setHabits((prev) => prev.filter((h) => h.id !== id));
+    try {
+      const res = await fetch(`/api/habits/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        showToast(t("habits.removedToast"));
+        await loadHabits();
+      } else {
+        setHabits(snapshot);
+      }
+    } catch {
+      setHabits(snapshot);
+    } finally {
+      deletingIdsRef.current.delete(id);
     }
   };
 
@@ -218,7 +265,8 @@ export function HabitTrackerSection() {
         <div className="flex items-end sm:col-span-2">
           <button
             type="submit"
-            className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold"
+            disabled={adding}
+            className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold disabled:opacity-60"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />

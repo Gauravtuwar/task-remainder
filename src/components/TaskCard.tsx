@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Bell,
@@ -43,7 +43,7 @@ const PRIORITY_STYLES: Record<string, { bg: string; text: string; label: string 
   urgent: { bg: "#fdebec", text: "#b42318", label: "Urgent" },
 };
 
-export function TaskCard({
+export const TaskCard = React.memo(function TaskCard({
   task,
   onEdit,
   onMutated,
@@ -62,8 +62,11 @@ export function TaskCard({
   const [verifyPrompt, setVerifyPrompt] = useState<string | null>(null);
   const [verifyNote, setVerifyNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const inFlightRef = useRef(false);
 
   const toggleComplete = async (confirmCompletion = false) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const nextStatus = completed ? "pending" : "completed";
@@ -98,6 +101,7 @@ export function TaskCard({
       onMutated();
       refreshNotifications();
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -105,6 +109,8 @@ export function TaskCard({
   const handleQuickAction = async (
     action: "snooze_15" | "snooze_30" | "tomorrow" | "skip",
   ) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const res = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/action`, {
@@ -124,11 +130,14 @@ export function TaskCard({
         refreshNotifications();
       }
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
 
   const handleDelete = async (scope: "this_only" | "entire_series" = "this_only") => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const res = await fetch(`/api/tasks/${encodeURIComponent(task.id)}?scope=${scope}`, {
@@ -143,6 +152,7 @@ export function TaskCard({
         onMutated();
       }
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -458,4 +468,4 @@ export function TaskCard({
       )}
     </article>
   );
-}
+});

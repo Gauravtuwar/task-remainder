@@ -29,6 +29,7 @@ export function SeasonalBackdrop({
     }
 
     let animId = 0;
+    let stopped = false;
     const resize = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
@@ -36,7 +37,18 @@ export function SeasonalBackdrop({
     resize();
     window.addEventListener("resize", resize);
 
-    const count = season === "monsoon" ? 28 : season === "winter" ? 24 : 14;
+    const count =
+      typeof window !== "undefined" && window.innerWidth < 640
+        ? season === "monsoon"
+          ? 18
+          : season === "winter"
+            ? 15
+            : 9
+        : season === "monsoon"
+          ? 28
+          : season === "winter"
+            ? 24
+            : 14;
     const particles = Array.from({ length: count }, (_, idx) => ({
       x: (idx / count) * window.innerWidth + Math.random() * 60,
       y: Math.random() * window.innerHeight,
@@ -54,8 +66,8 @@ export function SeasonalBackdrop({
 
     let lastFrame = 0;
     const render = (now: number) => {
-      if (document.hidden) {
-        animId = requestAnimationFrame(render);
+      if (stopped || document.hidden) {
+        animId = 0;
         return;
       }
       if (now - lastFrame < 33) {
@@ -128,10 +140,26 @@ export function SeasonalBackdrop({
       animId = requestAnimationFrame(render);
     };
 
-    animId = requestAnimationFrame(render);
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId) {
+          cancelAnimationFrame(animId);
+          animId = 0;
+        }
+      } else if (!animId && !stopped) {
+        animId = requestAnimationFrame(render);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    if (!document.hidden) {
+      animId = requestAnimationFrame(render);
+    }
     return () => {
-      cancelAnimationFrame(animId);
+      stopped = true;
+      if (animId) cancelAnimationFrame(animId);
       window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [season, reducedMotion]);
 

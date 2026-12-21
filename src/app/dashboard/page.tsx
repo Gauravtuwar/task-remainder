@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,7 +31,15 @@ const TaskFormModal = dynamic(
 );
 const AiDailyPlannerPanel = dynamic(
   () => import("@/components/AiDailyPlannerPanel").then((m) => m.AiDailyPlannerPanel),
-  { ssr: false },
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        className="h-[190px] animate-pulse rounded-3xl border"
+        style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
+      />
+    ),
+  },
 );
 import {
   addDaysToDateString,
@@ -66,6 +74,7 @@ export default function DashboardPage() {
   const [focusOpen, setFocusOpen] = useState(false);
   const [streakRefreshKey, setStreakRefreshKey] = useState(0);
   const [weather, setWeather] = useState<{ temperatureC: number | null } | null>(null);
+  const quickAddInFlightRef = useRef(false);
 
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = getTodayDateString(tz);
@@ -116,7 +125,6 @@ export default function DashboardPage() {
           if (res.ok) {
             const d = (await res.json()) as { tasks: TaskRecord[] };
             setTasks(d.tasks || []);
-            setStreakRefreshKey((k) => k + 1);
           }
         })
         .finally(() => {
@@ -132,13 +140,13 @@ export default function DashboardPage() {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     if (sp.get("auth") === "google") {
-      showToast("Signed in with Google.");
+      showToast(t("auth.signedInGoogleToast"));
       sp.delete("auth");
       const nextUrl =
         window.location.pathname + (sp.toString() ? `?${sp.toString()}` : "");
       window.history.replaceState({}, "", nextUrl);
     }
-  }, [showToast]);
+  }, [showToast, t]);
 
   useEffect(() => {
     if (!user?.preferences.showWeather) {
@@ -158,7 +166,8 @@ export default function DashboardPage() {
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickTitle.trim()) return;
+    if (!quickTitle.trim() || quickAddInFlightRef.current) return;
+    quickAddInFlightRef.current = true;
     setQuickAdding(true);
     try {
       const res = await fetch("/api/tasks", {
@@ -173,13 +182,20 @@ export default function DashboardPage() {
         }),
       });
       if (res.ok) {
+        const created = await readResponseJson<{ task?: TaskRecord }>(res);
         setQuickTitle("");
         setQuickTime("");
         showToast(t("dashboard.taskAddedTodayToast"));
-        await loadTasks();
+        if (created?.task) {
+          setTasks((prev) => [created.task!, ...prev]);
+          setStreakRefreshKey((k) => k + 1);
+        } else {
+          await loadTasks();
+        }
         refreshNotifications();
       }
     } finally {
+      quickAddInFlightRef.current = false;
       setQuickAdding(false);
     }
   };
@@ -226,20 +242,71 @@ export default function DashboardPage() {
     );
   };
 
-  const totalTasksCount = tasks.length;
-  const totalPendingCount = tasks.filter((t) => t.status === "pending").length;
-  const totalCompletedCount = tasks.filter((t) => t.status === "completed").length;
-  const todayTasks = tasks.filter((t) => t.scheduledDate === today);
-  const overdueTasks = tasks.filter((t) =>
-    isTaskOverdue(t.scheduledDate, t.startTime, t.status, tz),
-  );
-  const pendingToday = todayTasks.filter((t) => t.status === "pending");
-  const completedToday = todayTasks.filter((t) => t.status === "completed");
-  const upcomingTasks = tasks.filter(
-    (t) => t.status === "pending" && t.scheduledDate > today && t.scheduledDate <= weekEnd,
-  );
-  const completionPct =
-    todayTasks.length > 0 ? Math.round((completedToday.length / todayTasks.length) * 100) : 0;
+  const handleEditTask = useCallback((task: TaskRecord) => {
+    setEditingTask(task);
+    setModalOpen(true);
+  }, []);
+
+  const handlePlanApplied = useCallback(async () => {
+    await loadTasks();
+    refreshNotifications();
+  }, [loadTasks, refreshNotifications]);
+
+  const {
+    totalTasksCount,
+    totalPendingCount,
+    totalCompletedCount,
+    todayTasks,
+    overdueTasks,
+    pendingToday,
+    completedToday,
+    upcomingTasks,
+    completionPct,
+    taskSignature,
+  } = useMemo(() => {
+    let pendingCount = 0;
+    let completedCount = 0;
+    const todayList: TaskRecord[] = [];
+    const overdueList: TaskRecord[] = [];
+    const pendingTodayList: TaskRecord[] = [];
+    const completedTodayList: TaskRecord[] = [];
+    const upcomingList: TaskRecord[] = [];
+    const sigParts: string[] = [];
+
+    for (const item of tasks) {
+      if (item.status === "pending") pendingCount += 1;
+      else if (item.status === "completed") completedCount += 1;
+
+      if (item.scheduledDate === today) {
+        todayList.push(item);
+        if (item.status === "pending") pendingTodayList.push(item);
+        else if (item.status === "completed") completedTodayList.push(item);
+      }
+      if (isTaskOverdue(item.scheduledDate, item.startTime, item.status, tz)) {
+        overdueList.push(item);
+      }
+      if (item.status === "pending" && item.scheduledDate > today && item.scheduledDate <= weekEnd) {
+        upcomingList.push(item);
+      }
+      sigParts.push(`${item.id}:${item.status}:${item.scheduledDate}:${item.startTime || ""}`);
+    }
+
+    const pct =
+      todayList.length > 0 ? Math.round((completedTodayList.length / todayList.length) * 100) : 0;
+
+    return {
+      totalTasksCount: tasks.length,
+      totalPendingCount: pendingCount,
+      totalCompletedCount: completedCount,
+      todayTasks: todayList,
+      overdueTasks: overdueList,
+      pendingToday: pendingTodayList,
+      completedToday: completedTodayList,
+      upcomingTasks: upcomingList,
+      completionPct: pct,
+      taskSignature: sigParts.join("|"),
+    };
+  }, [tasks, today, weekEnd, tz]);
 
   const seasonMeta = SEASON_THEMES[activeSeason];
   const greeting = getTimeGreeting(tz, new Date(), language);
@@ -459,19 +526,12 @@ export default function DashboardPage() {
         )}
 
         {/* AI Daily Planner */}
-        {!loading && (
-          <AiDailyPlannerPanel
-            planDate={today}
-            timezone={tz}
-            taskSignature={tasks
-              .map((t) => `${t.id}:${t.status}:${t.scheduledDate}:${t.startTime || ""}`)
-              .join("|")}
-            onPlanApplied={async () => {
-              await loadTasks();
-              refreshNotifications();
-            }}
-          />
-        )}
+        <AiDailyPlannerPanel
+          planDate={today}
+          timezone={tz}
+          taskSignature={taskSignature}
+          onPlanApplied={handlePlanApplied}
+        />
 
         {/* Main Columns */}
         <div className={`grid gap-6 ${easyMode ? "" : "lg:grid-cols-12"}`}>
@@ -513,10 +573,7 @@ export default function DashboardPage() {
                   <TaskCard
                     key={t.id}
                     task={t}
-                    onEdit={(task) => {
-                      setEditingTask(task);
-                      setModalOpen(true);
-                    }}
+                    onEdit={handleEditTask}
                     onMutated={loadTasks}
                   />
                 ))}
@@ -537,10 +594,7 @@ export default function DashboardPage() {
                     <TaskCard
                       key={t.id}
                       task={t}
-                      onEdit={(task) => {
-                        setEditingTask(task);
-                        setModalOpen(true);
-                      }}
+                      onEdit={handleEditTask}
                       onMutated={loadTasks}
                     />
                   ))}

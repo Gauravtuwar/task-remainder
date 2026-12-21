@@ -1150,15 +1150,16 @@ export async function listHabitsWithStats(
   const weekStart = addDaysToDateString(today, -6);
   const monthStart = addDaysToDateString(today, -29);
 
-  const habitRows = await dbAll<Record<string, unknown>>(
-    "SELECT * FROM habits WHERE user_id = ? AND is_active = TRUE ORDER BY created_at DESC",
-    userId,
-  );
-
-  const logRows = await dbAll<{ habit_id: string; completed_date: string }>(
-    "SELECT habit_id, completed_date FROM habit_logs WHERE user_id = ?",
-    userId,
-  );
+  const [habitRows, logRows] = await Promise.all([
+    dbAll<Record<string, unknown>>(
+      "SELECT * FROM habits WHERE user_id = ? AND is_active = TRUE ORDER BY created_at DESC",
+      userId,
+    ),
+    dbAll<{ habit_id: string; completed_date: string }>(
+      "SELECT habit_id, completed_date FROM habit_logs WHERE user_id = ?",
+      userId,
+    ),
+  ]);
 
   const logsByHabit = new Map<string, Set<string>>();
   for (const l of logRows) {

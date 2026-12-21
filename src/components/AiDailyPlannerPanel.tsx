@@ -95,6 +95,8 @@ export function AiDailyPlannerPanel({
   const [editEndTime, setEditEndTime] = useState("09:30");
 
   const inFlightGenRef = useRef(false);
+  const loadedForKeyRef = useRef<string | null>(null);
+  const lastSigRef = useRef<string>(taskSignature);
 
   const loadSavedPlan = useCallback(async () => {
     try {
@@ -117,6 +119,15 @@ export function AiDailyPlannerPanel({
   }, [planDate, timezone]);
 
   useEffect(() => {
+    const key = `${planDate}|${timezone}`;
+    const keyChanged = loadedForKeyRef.current !== key;
+    const sigChangedAfterInitial =
+      !keyChanged && lastSigRef.current !== "" && lastSigRef.current !== taskSignature;
+    lastSigRef.current = taskSignature;
+    if (!keyChanged && !sigChangedAfterInitial) {
+      return;
+    }
+    loadedForKeyRef.current = key;
     let active = true;
     const t = setTimeout(() => {
       if (active) void loadSavedPlan();
@@ -125,7 +136,7 @@ export function AiDailyPlannerPanel({
       active = false;
       clearTimeout(t);
     };
-  }, [loadSavedPlan, taskSignature]);
+  }, [loadSavedPlan, planDate, timezone, taskSignature]);
 
   const handleGenerate = async (action: "generate" | "regenerate") => {
     if (inFlightGenRef.current || generating) return;
@@ -474,12 +485,12 @@ export function AiDailyPlannerPanel({
 
       {loadingInitial ? (
         <div
-          className="mt-4 h-24 animate-pulse rounded-2xl border"
+          className="mt-4 h-[74px] animate-pulse rounded-2xl border"
           style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
         />
       ) : !plan ? (
         <div
-          className="mt-4 flex flex-col items-start justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center"
+          className="mt-4 flex min-h-[74px] flex-col items-start justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center"
           style={{ backgroundColor: "var(--bg-surface-soft)", borderColor: "var(--border-subtle)" }}
         >
           <div className="min-w-0">

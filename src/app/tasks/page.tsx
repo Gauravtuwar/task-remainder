@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Laptop, LayoutTemplate, Plus, Search, Target } from "lucide-react";
@@ -44,21 +44,28 @@ export default function AllTasksPage() {
   const [category, setCategory] = useState<string>("all");
   const [priority, setPriority] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskRecord | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  const applyingTemplateRef = useRef(false);
 
   const tz = user?.profile.timezone || "UTC";
+
+  useEffect(() => {
+    const tmr = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(tmr);
+  }, [search]);
 
   const buildTasksUrl = useCallback(() => {
     const params = new URLSearchParams({ filter });
     if (category !== "all") params.set("category", category);
     if (priority !== "all") params.set("priority", priority);
-    if (search.trim()) params.set("search", search.trim());
+    if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
     return `/api/tasks?${params.toString()}`;
-  }, [filter, category, priority, search]);
+  }, [filter, category, priority, debouncedSearch]);
 
   const loadTasks = useCallback(async () => {
     try {
@@ -77,47 +84,58 @@ export default function AllTasksPage() {
   }, [buildTasksUrl, router]);
 
   useEffect(() => {
-    let active = true;
-    fetch(buildTasksUrl(), { cache: "no-store" })
+    const controller = new AbortController();
+    fetch(buildTasksUrl(), { cache: "no-store", signal: controller.signal })
       .then(async (res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (res.status === 401) {
           router.push("/login");
           return;
         }
         if (res.ok) {
           const d = (await res.json()) as { tasks: TaskRecord[] };
-          setTasks(d.tasks || []);
+          if (!controller.signal.aborted) {
+            setTasks(d.tasks || []);
+          }
         }
       })
+      .catch(() => {
+        // aborted or offline
+      })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [buildTasksUrl, router]);
 
   const applyTemplate = async (tpl: TaskTemplate) => {
-    const today = getTodayDateString(tz);
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: tpl.title,
-        description: tpl.description,
-        scheduledDate: today,
-        startTime: tpl.startTime,
-        endTime: tpl.endTime,
-        priority: tpl.priority,
-        categoryName: tpl.categoryName,
-        isBreak: Boolean(tpl.isBreak),
-      }),
-    });
-    if (res.ok) {
-      showToast(t("tasks.templateAddedToast", { title: tpl.title }));
-      loadTasks();
-      refreshNotifications();
+    if (applyingTemplateRef.current) return;
+    applyingTemplateRef.current = true;
+    try {
+      const today = getTodayDateString(tz);
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: tpl.title,
+          description: tpl.description,
+          scheduledDate: today,
+          startTime: tpl.startTime,
+          endTime: tpl.endTime,
+          priority: tpl.priority,
+          categoryName: tpl.categoryName,
+          isBreak: Boolean(tpl.isBreak),
+        }),
+      });
+      if (res.ok) {
+        showToast(t("tasks.templateAddedToast", { title: tpl.title }));
+        loadTasks();
+        refreshNotifications();
+      }
+    } finally {
+      applyingTemplateRef.current = false;
     }
   };
 
