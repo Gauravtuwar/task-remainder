@@ -1846,48 +1846,49 @@ export async function markReminderDelivered(
   userId: string,
   task: TaskRecord,
 ): Promise<NotificationRecord | null> {
-  const ts = nowIso();
-  const result = await dbRun(
-    `UPDATE reminders SET status = 'sent', sent_at = ?, updated_at = ?
-     WHERE id = ? AND user_id = ? AND status IN ('scheduled', 'snoozed')`,
-    ts,
-    ts,
-    reminderId,
-    userId,
-  );
+  return withDbTransaction(async (tx) => {
+    const ts = nowIso();
+    const result = await tx.run(
+      `UPDATE reminders SET status = 'sent', sent_at = ?, updated_at = ?
+       WHERE id = ? AND user_id = ? AND status IN ('scheduled', 'snoozed')`,
+      ts,
+      ts,
+      reminderId,
+      userId,
+    );
 
-  if (result.changes === 0) return null; // atomic deduplication guard
+    if (result.changes === 0) return null; // atomic deduplication guard
 
-  // Also avoid duplicate notification if one already exists for this reminderId
-  const existing = await dbGet<Record<string, unknown>>(
-    "SELECT * FROM notifications WHERE reminder_id = ?",
-    reminderId,
-  );
-  if (existing) return mapNotification(existing);
+    const existing = await tx.get<Record<string, unknown>>(
+      "SELECT * FROM notifications WHERE reminder_id = ?",
+      reminderId,
+    );
+    if (existing) return mapNotification(existing);
 
-  const notifId = crypto.randomUUID();
-  const timeLabel = task.startTime ? ` at ${task.startTime}` : "";
-  const title = `Reminder: ${task.title}`;
-  const body = `Scheduled for ${task.scheduledDate}${timeLabel} (${task.categoryName})`;
+    const notifId = crypto.randomUUID();
+    const timeLabel = task.startTime ? ` at ${task.startTime}` : "";
+    const title = `Reminder: ${task.title}`;
+    const body = `Scheduled for ${task.scheduledDate}${timeLabel} (${task.categoryName})`;
 
-  await dbRun(
-    `INSERT INTO notifications (id, user_id, reminder_id, task_id, title, body, kind, is_read, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'reminder', FALSE, ?)`,
-    notifId,
-    userId,
-    reminderId,
-    task.id,
-    title,
-    body,
-    ts,
-  );
-
-  return mapNotification(
-    (await dbGet<Record<string, unknown>>(
-      "SELECT * FROM notifications WHERE id = ?",
+    await tx.run(
+      `INSERT INTO notifications (id, user_id, reminder_id, task_id, title, body, kind, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'reminder', FALSE, ?)`,
       notifId,
-    ))!,
-  );
+      userId,
+      reminderId,
+      task.id,
+      title,
+      body,
+      ts,
+    );
+
+    return mapNotification(
+      (await tx.get<Record<string, unknown>>(
+        "SELECT * FROM notifications WHERE id = ?",
+        notifId,
+      ))!,
+    );
+  });
 }
 
 export async function listNotifications(

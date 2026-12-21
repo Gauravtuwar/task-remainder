@@ -28,7 +28,7 @@ const FullScreenAlarmModal = dynamic(
 );
 import type { PublicCapabilities } from "@/lib/capabilities";
 import { detectSeasonForDate } from "@/lib/seasons";
-import { readResponseJson } from "@/lib/http";
+import { fetchWithResilience, readResponseJson } from "@/lib/http";
 import {
   getLocaleTag,
   LANGUAGE_STORAGE_KEY,
@@ -85,6 +85,8 @@ interface SeasonaContextValue {
   nextAlarm: AlarmRecord | null;
   alarmsLoaded: boolean;
   refreshAlarms: (options?: { force?: boolean; ifStaleMs?: number }) => Promise<void>;
+  isOnline: boolean;
+  reconnecting: boolean;
 }
 
 const SeasonaContext = createContext<SeasonaContextValue | null>(null);
@@ -137,6 +139,8 @@ export function SeasonaProvider({
   const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
   const [nextAlarm, setNextAlarm] = useState<AlarmRecord | null>(null);
   const [alarmsLoaded, setAlarmsLoaded] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
 
   const userRef = useRef<AuthenticatedSessionUser | null>(initialUser);
   const guestHydratedRef = useRef<boolean>(false);
@@ -286,7 +290,11 @@ export function SeasonaProvider({
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      const res = await fetchWithResilience(
+        "/api/auth/me",
+        { cache: "no-store" },
+        { timeoutMs: 10_000, retries: 1 },
+      );
       if (!res.ok) return;
       const data = await readResponseJson<{
         user: AuthenticatedSessionUser | null;
@@ -320,7 +328,11 @@ export function SeasonaProvider({
     }
     const run = (async () => {
       try {
-        const res = await fetch("/api/notifications", { cache: "no-store" });
+        const res = await fetchWithResilience(
+          "/api/notifications",
+          { cache: "no-store" },
+          { timeoutMs: 10_000, retries: 1 },
+        );
         if (res.status === 401) {
           const d = await readResponseJson<{ sessionExpired?: boolean }>(res);
           if (d?.sessionExpired) {
@@ -528,7 +540,11 @@ export function SeasonaProvider({
       }
       const run = (async () => {
         try {
-          const res = await fetch("/api/alarms", { cache: "no-store" });
+          const res = await fetchWithResilience(
+            "/api/alarms",
+            { cache: "no-store" },
+            { timeoutMs: 10_000, retries: 1 },
+          );
           if (!res.ok) return;
           const data = await readResponseJson<{
             alarms?: AlarmRecord[];
@@ -621,6 +637,39 @@ export function SeasonaProvider({
     };
   }, [userId, syncAlarmsScheduler]);
 
+  useEffect(() => {
+    const syncInitialOnline = setTimeout(() => {
+      if (typeof navigator !== "undefined") {
+        setIsOnline(navigator.onLine);
+      }
+    }, 0);
+    const handleOffline = () => {
+      setIsOnline(false);
+      setReconnecting(false);
+    };
+    const handleOnline = async () => {
+      setIsOnline(true);
+      setReconnecting(true);
+      try {
+        await Promise.allSettled([
+          refreshUser(),
+          refreshNotifications(),
+          syncAlarmsScheduler({ force: true }),
+        ]);
+        window.dispatchEvent(new CustomEvent("tasker:reconnected"));
+      } finally {
+        setReconnecting(false);
+      }
+    };
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      clearTimeout(syncInitialOnline);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [refreshUser, refreshNotifications, syncAlarmsScheduler]);
+
   const value = useMemo<SeasonaContextValue>(
     () => ({
       user,
@@ -651,6 +700,8 @@ export function SeasonaProvider({
       nextAlarm: userId ? nextAlarm : null,
       alarmsLoaded: Boolean(userId && alarmsLoaded),
       refreshAlarms: syncAlarmsScheduler,
+      isOnline,
+      reconnecting,
     }),
     [
       user,
@@ -680,6 +731,8 @@ export function SeasonaProvider({
       nextAlarm,
       alarmsLoaded,
       syncAlarmsScheduler,
+      isOnline,
+      reconnecting,
     ],
   );
 

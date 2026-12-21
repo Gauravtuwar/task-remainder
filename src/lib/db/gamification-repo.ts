@@ -13,7 +13,15 @@ import type {
   UserGemsRecord,
   WeeklyProductivityReport,
 } from "@/types/seasona";
-import { dbAll, dbBool, dbGet, dbRun, withDbTransaction, type DbExecutor } from "./client";
+import {
+  dbAll,
+  dbBool,
+  dbGet,
+  dbRun,
+  isPostgresMode,
+  withDbTransaction,
+  type DbExecutor,
+} from "./client";
 import {
   addDaysToDateString,
   getCurrentTimeString,
@@ -1291,40 +1299,50 @@ async function createHabitReminderNotifications(
   for (const h of habits) {
     if (h.completedToday || !h.reminderTime || h.reminderTime > hhmm) continue;
     const marker = `[habit:${h.id}:${today}]`;
-    const dup = await dbGet(
-      "SELECT id FROM notifications WHERE user_id = ? AND kind = 'reminder' AND body LIKE ?",
-      userId,
-      `%${marker}%`,
-    );
-    if (dup) continue;
+    const notif = await withDbTransaction(async (tx) => {
+      if (isPostgresMode()) {
+        await tx.get(
+          "SELECT id FROM habits WHERE id = ? AND user_id = ? FOR UPDATE",
+          h.id,
+          userId,
+        );
+      }
+      const dup = await tx.get(
+        "SELECT id FROM notifications WHERE user_id = ? AND kind = 'reminder' AND body LIKE ?",
+        userId,
+        `%${marker}%`,
+      );
+      if (dup) return null;
 
-    const notifId = crypto.randomUUID();
-    const title = `Habit Reminder: ${h.title}`;
-    const body = `Keep your ${h.currentStreak}-day habit streak going today. ${marker}`;
-    const ts = nowIso();
+      const notifId = crypto.randomUUID();
+      const title = `Habit Reminder: ${h.title}`;
+      const body = `Keep your ${h.currentStreak}-day habit streak going today. ${marker}`;
+      const ts = nowIso();
 
-    await dbRun(
-      `INSERT INTO notifications (id, user_id, reminder_id, task_id, title, body, kind, is_read, created_at)
-       VALUES (?, ?, NULL, NULL, ?, ?, 'reminder', FALSE, ?)`,
-      notifId,
-      userId,
-      title,
-      body,
-      ts,
-    );
-    created.push({
-      id: notifId,
-      userId,
-      reminderId: null,
-      taskId: null,
-      title,
-      body,
-      kind: "reminder",
-      isRead: false,
-      readAt: null,
-      actionTaken: null,
-      createdAt: ts,
+      await tx.run(
+        `INSERT INTO notifications (id, user_id, reminder_id, task_id, title, body, kind, is_read, created_at)
+         VALUES (?, ?, NULL, NULL, ?, ?, 'reminder', FALSE, ?)`,
+        notifId,
+        userId,
+        title,
+        body,
+        ts,
+      );
+      return {
+        id: notifId,
+        userId,
+        reminderId: null,
+        taskId: null,
+        title,
+        body,
+        kind: "reminder" as const,
+        isRead: false,
+        readAt: null,
+        actionTaken: null,
+        createdAt: ts,
+      };
     });
+    if (notif) created.push(notif);
   }
   return created;
 }

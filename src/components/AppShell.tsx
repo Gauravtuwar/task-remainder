@@ -54,7 +54,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, setUser, activeSeason, updatePreferencesState, showToast, language, t } =
+  const { user, setUser, activeSeason, updatePreferencesState, showToast, language, t, isOnline, reconnecting } =
     useSeasona();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -345,6 +345,21 @@ export function AppShell({
             </div>
           </div>
         </header>
+
+        {(!isOnline || reconnecting) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="border-b px-4 py-2 text-xs font-semibold sm:px-6"
+            style={{
+              backgroundColor: !isOnline ? "var(--badge-warn-bg)" : "var(--accent-soft)",
+              color: !isOnline ? "var(--badge-warn-text)" : "var(--accent)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            {!isOnline ? t("common.offlineBanner") : t("common.reconnectingBanner")}
+          </div>
+        )}
 
         {user && !user.emailVerified && (
           <div

@@ -6,9 +6,28 @@ import {
   listCategories,
   listTasks,
 } from "@/lib/db/repository";
+import { reportSlowEndpoint } from "@/lib/observability";
 import { taskCreateSchema } from "@/lib/validation";
 
+const TASK_IDEMPOTENCY_TTL_MS = 60_000;
+const recentIdempotencyResults = new Map<
+  string,
+  { expiresAt: number; body: Record<string, unknown> }
+>();
+
+function pruneIdempotencyCache(now: number): void {
+  for (const [k, v] of recentIdempotencyResults.entries()) {
+    if (v.expiresAt <= now) recentIdempotencyResults.delete(k);
+  }
+  while (recentIdempotencyResults.size > 1000) {
+    const first = recentIdempotencyResults.keys().next().value;
+    if (first === undefined) break;
+    recentIdempotencyResults.delete(first);
+  }
+}
+
 export async function GET(request: Request) {
+  const startedAt = performance.now();
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
 
@@ -27,23 +46,36 @@ export async function GET(request: Request) {
   const fromDate = url.searchParams.get("fromDate") || undefined;
   const toDate = url.searchParams.get("toDate") || undefined;
 
-  const tasks = await listTasks(auth.user.id, {
-    filter,
-    category,
-    priority,
-    search,
-    fromDate,
-    toDate,
-    timezone: auth.user.profile.timezone,
-  });
-  const categories = await listCategories(auth.user.id);
+  const [tasks, categories] = await Promise.all([
+    listTasks(auth.user.id, {
+      filter,
+      category,
+      priority,
+      search,
+      fromDate,
+      toDate,
+      timezone: auth.user.profile.timezone,
+    }),
+    listCategories(auth.user.id),
+  ]);
+  reportSlowEndpoint("/api/tasks", startedAt);
 
   return NextResponse.json({ tasks, categories });
 }
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
   const auth = await requireAuthenticatedUser(request);
   if ("response" in auth) return auth.response;
+
+  const rawIdemKey = request.headers.get("x-idempotency-key")?.trim().slice(0, 100);
+  const cacheKey = rawIdemKey ? `${auth.user.id}:${rawIdemKey}` : null;
+  if (cacheKey) {
+    const cached = recentIdempotencyResults.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return NextResponse.json(cached.body, { status: 201 });
+    }
+  }
 
   let body: unknown;
   try {
@@ -92,5 +124,16 @@ export async function POST(request: Request) {
       : null,
   });
 
-  return NextResponse.json({ task: created[0], tasks: created, conflicts }, { status: 201 });
+  const payload = { task: created[0], tasks: created, conflicts };
+  if (cacheKey) {
+    const now = Date.now();
+    if (recentIdempotencyResults.size > 500) pruneIdempotencyCache(now);
+    recentIdempotencyResults.set(cacheKey, {
+      expiresAt: now + TASK_IDEMPOTENCY_TTL_MS,
+      body: payload,
+    });
+  }
+  reportSlowEndpoint("/api/tasks#POST", startedAt);
+
+  return NextResponse.json(payload, { status: 201 });
 }

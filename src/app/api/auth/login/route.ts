@@ -4,6 +4,7 @@ import { jsonError } from "@/lib/api-helpers";
 import { createSessionRecord, findUserByEmail, MaxActiveDevicesError } from "@/lib/db/repository";
 import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { verifyPassword, verifySameOriginRequest } from "@/lib/security";
+import { logOperationalEvent, reportSlowEndpoint } from "@/lib/observability";
 import { loginSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
@@ -11,9 +12,17 @@ export async function POST(request: Request) {
     return jsonError("Cross-origin request rejected.", 403);
   }
 
+  const startedAt = performance.now();
   const ip = getClientIp(request);
   const limit = await checkRateLimitPersistent(`login:${ip}`, 20, 60_000);
   if (!limit.allowed) {
+    logOperationalEvent({
+      category: "auth_failure",
+      level: "warn",
+      event: "login_rate_limited_ip",
+      route: "/api/auth/login",
+      status: 429,
+    });
     return jsonError(
       `Too many login attempts. Please wait ${limit.retryAfterSeconds} seconds.`,
       429,
@@ -45,6 +54,13 @@ export async function POST(request: Request) {
     const user = await findUserByEmail(normalizedEmail);
 
     if (!user || !user.passwordHash) {
+      logOperationalEvent({
+        category: "auth_failure",
+        level: "warn",
+        event: "login_unknown_or_oauth_account",
+        route: "/api/auth/login",
+        status: 401,
+      });
       return jsonError(
         user && user.authProvider === "google"
           ? "This account uses Google Sign-In. Please continue with Google."
@@ -54,6 +70,13 @@ export async function POST(request: Request) {
     }
 
     if (!verifyPassword(password, user.passwordHash)) {
+      logOperationalEvent({
+        category: "auth_failure",
+        level: "warn",
+        event: "login_invalid_password",
+        route: "/api/auth/login",
+        status: 401,
+      });
       return jsonError("Incorrect email address or password.", 401);
     }
 
@@ -70,6 +93,7 @@ export async function POST(request: Request) {
       request.headers.get("user-agent") || "",
     );
     await setSessionCookie(session.rawToken, session.expiresAt, request);
+    reportSlowEndpoint("/api/auth/login", startedAt);
 
     return NextResponse.json({
       message: "Signed in successfully.",
@@ -87,7 +111,14 @@ export async function POST(request: Request) {
       });
     }
     const msg = err instanceof Error ? err.message : "Database error";
-    console.error(`[TASKER Login Error] ${msg}`);
+    logOperationalEvent({
+      category: "db_error",
+      level: "error",
+      event: "login_unexpected_error",
+      route: "/api/auth/login",
+      status: 500,
+      detail: msg,
+    });
     return jsonError("Unable to complete sign-in right now. Please try again.", 500);
   }
 }

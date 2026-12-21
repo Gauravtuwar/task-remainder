@@ -14,6 +14,7 @@ import type {
   TaskVerificationMethod,
 } from "@/types/seasona";
 import { useSeasona } from "./SeasonaProvider";
+import { fetchWithResilience, OfflineNetworkError, RequestTimeoutError } from "@/lib/http";
 import { findOverlappingTasks, formatTimeDisplay, getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
 import { formatLocalizedDate, formatLocalizedNumber, translateCategoryName, translatePriorityLabel } from "@/lib/i18n";
 
@@ -75,6 +76,48 @@ function TaskFormModalInner({
   const { user, showToast, language, locale, t } = useSeasona();
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = defaultDate || getTodayDateString(tz);
+  const draftStorageKey = `tasker:task-draft:${user?.id || "anon"}:${initialTask?.id || "new"}`;
+
+  const [savedDraft] = useState<{
+    title?: string;
+    description?: string;
+    notes?: string;
+    scheduledDate?: string;
+    startTime?: string;
+    endTime?: string;
+    priority?: TaskPriority;
+    categoryName?: string;
+    reminderPreset?: string;
+    difficulty?: TaskDifficulty;
+    isBreak?: boolean;
+  } | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.sessionStorage.getItem(draftStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        title?: string;
+        description?: string;
+        notes?: string;
+        scheduledDate?: string;
+        startTime?: string;
+        endTime?: string;
+        priority?: TaskPriority;
+        categoryName?: string;
+        reminderPreset?: string;
+        difficulty?: TaskDifficulty;
+        isBreak?: boolean;
+        updatedAt?: number;
+      };
+      if (parsed.updatedAt && Date.now() - parsed.updatedAt > 2 * 3_600_000) {
+        window.sessionStorage.removeItem(draftStorageKey);
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  });
 
   const initOffset = initialTask?.reminderOffsetMinutes;
   const initPreset = initialTask
@@ -87,17 +130,26 @@ function TaskFormModalInner({
       ? String(user?.preferences.defaultReminderMinutes ?? 10)
       : "10";
 
-  const [title, setTitle] = useState(initialTask?.title || "");
-  const [description, setDescription] = useState(initialTask?.description || "");
-  const [notes, setNotes] = useState(initialTask?.notes || "");
-  const [scheduledDate, setScheduledDate] = useState(initialTask?.scheduledDate || today);
-  const [startTime, setStartTime] = useState(initialTask?.startTime || "");
-  const [endTime, setEndTime] = useState(initialTask?.endTime || "");
-  const [priority, setPriority] = useState<TaskPriority>(
-    initialTask?.priority === "normal" ? "medium" : initialTask?.priority || "medium",
+  const [title, setTitle] = useState(savedDraft?.title ?? initialTask?.title ?? "");
+  const [description, setDescription] = useState(
+    savedDraft?.description ?? initialTask?.description ?? "",
   );
-  const [categoryName, setCategoryName] = useState<string>(initialTask?.categoryName || "Personal");
-  const [reminderPreset, setReminderPreset] = useState<string>(initPreset);
+  const [notes, setNotes] = useState(savedDraft?.notes ?? initialTask?.notes ?? "");
+  const [scheduledDate, setScheduledDate] = useState(
+    savedDraft?.scheduledDate ?? initialTask?.scheduledDate ?? today,
+  );
+  const [startTime, setStartTime] = useState(savedDraft?.startTime ?? initialTask?.startTime ?? "");
+  const [endTime, setEndTime] = useState(savedDraft?.endTime ?? initialTask?.endTime ?? "");
+  const [priority, setPriority] = useState<TaskPriority>(
+    savedDraft?.priority ??
+      (initialTask?.priority === "normal" ? "medium" : initialTask?.priority || "medium"),
+  );
+  const [categoryName, setCategoryName] = useState<string>(
+    savedDraft?.categoryName ?? initialTask?.categoryName ?? "Personal",
+  );
+  const [reminderPreset, setReminderPreset] = useState<string>(
+    savedDraft?.reminderPreset ?? initPreset,
+  );
   const [customMinutes, setCustomMinutes] = useState<number>(
     initOffset && ![0, 5, 10, 15, 30, 60].includes(initOffset) ? initOffset : 20,
   );
@@ -111,8 +163,12 @@ function TaskFormModalInner({
     initialTask?.recurringRule?.endDate || "",
   );
   const [editScope, setEditScope] = useState<RecurrenceEditScope>("this_only");
-  const [isBreak, setIsBreak] = useState(Boolean(initialTask?.isBreak));
-  const [difficulty, setDifficulty] = useState<TaskDifficulty>(initialTask?.difficulty || "easy");
+  const [isBreak, setIsBreak] = useState(
+    typeof savedDraft?.isBreak === "boolean" ? savedDraft.isBreak : Boolean(initialTask?.isBreak),
+  );
+  const [difficulty, setDifficulty] = useState<TaskDifficulty>(
+    savedDraft?.difficulty ?? initialTask?.difficulty ?? "easy",
+  );
   const [verificationMethod, setVerificationMethod] = useState<TaskVerificationMethod>(
     initialTask?.verificationMethod || "manual",
   );
@@ -142,6 +198,70 @@ function TaskFormModalInner({
   const [error, setError] = useState<string | null>(null);
   const [pendingTasks, setPendingTasks] = useState<TaskRecord[]>([]);
   const [history, setHistory] = useState<TaskHistoryRecord[]>([]);
+  const submittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const restoredToastShownRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      !restoredToastShownRef.current &&
+      savedDraft &&
+      (savedDraft.title || savedDraft.description || savedDraft.notes)
+    ) {
+      restoredToastShownRef.current = true;
+      showToast(t("common.draftRestored"));
+    }
+  }, [savedDraft, showToast, t]);
+
+  // Continuously persist unsaved edits while modal is open
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    idempotencyKeyRef.current = null;
+    try {
+      const hasEdits =
+        title !== (initialTask?.title || "") ||
+        description !== (initialTask?.description || "") ||
+        notes !== (initialTask?.notes || "") ||
+        scheduledDate !== (initialTask?.scheduledDate || today) ||
+        startTime !== (initialTask?.startTime || "") ||
+        endTime !== (initialTask?.endTime || "");
+      if (!hasEdits) return;
+      window.sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          title,
+          description,
+          notes,
+          scheduledDate,
+          startTime,
+          endTime,
+          priority,
+          categoryName,
+          reminderPreset,
+          difficulty,
+          isBreak,
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    draftStorageKey,
+    title,
+    description,
+    notes,
+    scheduledDate,
+    startTime,
+    endTime,
+    priority,
+    categoryName,
+    reminderPreset,
+    difficulty,
+    isBreak,
+    initialTask,
+    today,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -245,8 +365,14 @@ function TaskFormModalInner({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSaving(true);
     setError(null);
+
+    if (!idempotencyKeyRef.current && typeof crypto !== "undefined" && "randomUUID" in crypto) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
 
     const reminderOffsetMinutes =
       reminderPreset === "none"
@@ -292,13 +418,19 @@ function TaskFormModalInner({
             }),
       };
 
-      const res = await fetch(
+      const res = await fetchWithResilience(
         initialTask ? `/api/tasks/${encodeURIComponent(initialTask.id)}` : "/api/tasks",
         {
           method: initialTask ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(idempotencyKeyRef.current
+              ? { "X-Idempotency-Key": idempotencyKeyRef.current }
+              : {}),
+          },
           body: JSON.stringify(payload),
         },
+        { timeoutMs: 15_000, retries: 0 },
       );
 
       if (!res.ok) {
@@ -306,11 +438,22 @@ function TaskFormModalInner({
         throw new Error(d.error || "Could not save task.");
       }
 
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem(draftStorageKey);
+      }
+      idempotencyKeyRef.current = null;
       showToast(initialTask ? "Task updated." : "Task added to your schedule.");
       onSaved();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to save task.");
+      if (err instanceof RequestTimeoutError) {
+        setError(t("common.timeoutError"));
+      } else if (err instanceof OfflineNetworkError) {
+        setError(t("common.offlineBanner"));
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to save task.");
+      }
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };
@@ -762,7 +905,16 @@ function TaskFormModalInner({
         <div className="mt-6 flex justify-end gap-3 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                try {
+                  window.sessionStorage.removeItem(draftStorageKey);
+                } catch {
+                  // ignore
+                }
+              }
+              onClose();
+            }}
             className="min-h-[44px] rounded-xl border px-4 py-2 text-sm font-semibold"
             style={{ borderColor: "var(--border-subtle)" }}
           >

@@ -137,6 +137,14 @@ export default function DashboardPage() {
   }, [currentUserId, router]);
 
   useEffect(() => {
+    const onReconnect = () => {
+      void loadTasks();
+    };
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => window.removeEventListener("tasker:reconnected", onReconnect);
+  }, [loadTasks]);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     if (sp.get("auth") === "google") {

@@ -110,6 +110,14 @@ export default function AllTasksPage() {
     };
   }, [buildTasksUrl, router]);
 
+  useEffect(() => {
+    const onReconnect = () => {
+      void loadTasks();
+    };
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => window.removeEventListener("tasker:reconnected", onReconnect);
+  }, [loadTasks]);
+
   const applyTemplate = async (tpl: TaskTemplate) => {
     if (applyingTemplateRef.current) return;
     applyingTemplateRef.current = true;

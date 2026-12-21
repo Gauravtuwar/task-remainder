@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-helpers";
+import { logOperationalEvent } from "@/lib/observability";
 import { processDueReminders } from "@/lib/reminders";
 import { processDueWeeklyReports } from "@/lib/db/gamification-repo";
 
@@ -29,17 +30,46 @@ function isAuthorizedCron(request: Request): boolean {
 
 export async function POST(request: Request) {
   if (!isAuthorizedCron(request)) {
+    logOperationalEvent({
+      category: "auth_failure",
+      level: "warn",
+      event: "cron_unauthorized",
+      route: "/api/cron/reminders",
+      status: 401,
+    });
     return jsonError("Unauthorized cron trigger.", 401);
   }
 
-  const result = await processDueReminders();
-  const weeklyReportsProcessed = await processDueWeeklyReports();
-  return NextResponse.json({
-    ok: true,
-    timestamp: new Date().toISOString(),
-    ...result,
-    weeklyReportsProcessed,
-  });
+  const startedAt = performance.now();
+  try {
+    const result = await processDueReminders();
+    const weeklyReportsProcessed = await processDueWeeklyReports();
+    logOperationalEvent({
+      category: "cron_job",
+      level: "info",
+      event: "cron_reminders_completed",
+      route: "/api/cron/reminders",
+      durationMs: performance.now() - startedAt,
+      status: 200,
+    });
+    return NextResponse.json({
+      ok: true,
+      timestamp: new Date().toISOString(),
+      ...result,
+      weeklyReportsProcessed,
+    });
+  } catch (err) {
+    logOperationalEvent({
+      category: "cron_job",
+      level: "error",
+      event: "cron_reminders_failed",
+      route: "/api/cron/reminders",
+      durationMs: performance.now() - startedAt,
+      status: 500,
+      detail: err instanceof Error ? err.message : "Cron error",
+    });
+    return jsonError("Background reminder job failed.", 500);
+  }
 }
 
 export async function GET(request: Request) {

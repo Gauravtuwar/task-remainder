@@ -2272,4 +2272,102 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
       if (prevSmtpHost !== undefined) process.env.SMTP_HOST = prevSmtpHost;
     }
   });
+
+  it("Stability & Reliability: handles DST reminder/alarm scheduling, concurrent delivery dedup, resilient HTTP retries, and PII-safe logging", async () => {
+    const user = await createUserAccount({
+      email: "stability.dst@tasker.test",
+      fullName: "Stability Tester",
+      passwordHash: hashPassword("Stable#2026"),
+      authProvider: "email",
+      emailVerified: true,
+      timezone: "America/New_York",
+    });
+
+    // 1. DST transition day verification: 2026-03-08 09:00 America/New_York is EDT (UTC-4 => 13:00Z)
+    const dstUtc = zonedWallClockToUtc("2026-03-08", "09:00", "America/New_York");
+    expect(dstUtc.toISOString()).toBe("2026-03-08T13:00:00.000Z");
+
+    const [task] = await createTaskWithRecurrence(user.id, {
+      title: "DST Reminder Task",
+      scheduledDate: "2026-03-08",
+      startTime: "09:00",
+      timezone: "America/New_York",
+      priority: "medium",
+      categoryName: "Personal",
+      reminderOffsetMinutes: 15,
+    });
+    const habit = await createHabit(user.id, {
+      title: "Hydrate Daily",
+      category: "other",
+      frequency: "daily",
+      targetDaysPerWeek: 7,
+      reminderTime: "08:00",
+    });
+
+    // 2. Concurrent reminder + habit delivery at due time produces zero duplicate notifications
+    const { processDueReminders } = await import("../src/lib/reminders");
+    const dueNow = new Date("2026-03-08T12:50:00.000Z"); // 08:50 EDT (10m before 09:00 => past 08:45 reminder and 08:00 habit)
+    const [d1, d2] = await Promise.all([
+      processDueReminders({ userId: user.id, now: dueNow }),
+      processDueReminders({ userId: user.id, now: dueNow }),
+    ]);
+    expect(d1.deliveredNotifications + d2.deliveredNotifications).toBe(2);
+    const allNotifs = await listNotifications(user.id, 20);
+    expect(allNotifs.filter((n) => n.taskId === task.id)).toHaveLength(1);
+    expect(allNotifs.filter((n) => n.body.includes(`[habit:${habit.id}:2026-03-08]`))).toHaveLength(1);
+
+    // 3. Reopening 5 days later catches up streak evaluation cleanly
+    const streakAfterGap = await evaluateUserStreak(user.id, "America/New_York", new Date("2026-03-13T15:00:00.000Z"));
+    expect(streakAfterGap.currentStreak).toBe(0);
+
+    // 4. Resilient HTTP retries GET on transient 503 and times out cleanly on hanging fetches
+    const { fetchWithResilience, RequestTimeoutError } = await import("../src/lib/http");
+    const origFetch = globalThis.fetch;
+    try {
+      let getCalls = 0;
+      globalThis.fetch = (async () => {
+        getCalls += 1;
+        if (getCalls === 1) return new Response("unavailable", { status: 503 });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+      const retried = await fetchWithResilience("https://local.test/ok", {}, { retries: 1, retryDelayMs: 10 });
+      expect(retried.status).toBe(200);
+      expect(getCalls).toBe(2);
+
+      // Timeout throws RequestTimeoutError cleanly
+      globalThis.fetch = ((_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        })) as typeof fetch;
+      await expect(
+        fetchWithResilience("https://local.test/hang", { method: "POST" }, { timeoutMs: 25 }),
+      ).rejects.toBeInstanceOf(RequestTimeoutError);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 5. Telemetry PII scrubbing redacts email, Bearer tokens, and connection strings
+    const { logOperationalEvent } = await import("../src/lib/observability");
+    let capturedLog = "";
+    const origWarn = console.warn;
+    try {
+      console.warn = (msg?: unknown) => {
+        capturedLog = String(msg ?? "");
+      };
+      logOperationalEvent({
+        category: "auth_failure",
+        level: "warn",
+        event: "test_scrub",
+        detail: "user=alice@tasker.test Authorization: Bearer secret123 db=postgresql://user:pass@host/db",
+      });
+      expect(capturedLog).not.toContain("alice@tasker.test");
+      expect(capturedLog).not.toContain("secret123");
+      expect(capturedLog).not.toContain("user:pass@host");
+      expect(capturedLog).toContain("[redacted-email]");
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
