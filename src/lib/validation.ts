@@ -164,6 +164,7 @@ export const taskUpdateSchema = z
     confirmCompletion: z.boolean().optional(),
     editScope: z.enum(["this_only", "this_and_future", "entire_series"]).optional(),
     occurrenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    expectedUpdatedAt: z.string().max(64).optional(),
   });
 
 export const reminderActionSchema = z.object({

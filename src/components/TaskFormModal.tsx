@@ -264,8 +264,14 @@ function TaskFormModalInner({
   ]);
 
   useEffect(() => {
+    if (!open) return;
     let active = true;
-    fetch("/api/tasks?filter=pending", { cache: "no-store" })
+    const params = new URLSearchParams({ filter: "pending" });
+    if (scheduledDate) {
+      params.set("fromDate", scheduledDate);
+      params.set("toDate", scheduledDate);
+    }
+    fetch(`/api/tasks?${params.toString()}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { tasks?: TaskRecord[] } | null) => {
         if (active && d?.tasks) setPendingTasks(d.tasks);
@@ -283,7 +289,7 @@ function TaskFormModalInner({
     return () => {
       active = false;
     };
-  }, [initialTask?.id]);
+  }, [open, scheduledDate, initialTask?.id]);
 
   const timeOverlaps = findOverlappingTasks(
     {
@@ -405,7 +411,12 @@ function TaskFormModalInner({
         attachmentSize,
         attachmentType,
         ...(initialTask
-          ? { editScope }
+          ? {
+              editScope,
+              ...(editScope === "this_only" && initialTask.updatedAt
+                ? { expectedUpdatedAt: initialTask.updatedAt }
+                : {}),
+            }
           : {
               recurrence:
                 repeatFreq === "none"
@@ -434,7 +445,10 @@ function TaskFormModalInner({
       );
 
       if (!res.ok) {
-        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        const d = (await res.json().catch(() => ({}))) as { error?: string; conflict?: boolean };
+        if (res.status === 409 && d.conflict) {
+          onSaved();
+        }
         throw new Error(d.error || "Could not save task.");
       }
 

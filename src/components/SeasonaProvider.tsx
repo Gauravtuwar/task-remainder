@@ -153,6 +153,8 @@ export function SeasonaProvider({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightNotifRef = useRef<Promise<void> | null>(null);
+  const lastNotifSyncAtRef = useRef<number>(0);
+  const bellRingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightAlarmsRef = useRef<Promise<void> | null>(null);
   const lastAlarmsSyncAtRef = useRef<number>(0);
   const alarmsLoadedRef = useRef<boolean>(false);
@@ -348,6 +350,7 @@ export function SeasonaProvider({
         };
         setNotifications(data.notifications || []);
         setUnreadCount(data.unreadCount || 0);
+        lastNotifSyncAtRef.current = Date.now();
 
         const hasNewArrival =
           (data.newlyDelivered && data.newlyDelivered > 0) ||
@@ -355,7 +358,8 @@ export function SeasonaProvider({
 
         if (hasNewArrival) {
           setBellRinging(true);
-          setTimeout(() => setBellRinging(false), 2800);
+          if (bellRingTimerRef.current) clearTimeout(bellRingTimerRef.current);
+          bellRingTimerRef.current = setTimeout(() => setBellRinging(false), 2800);
           if (activeUser.preferences.soundEnabled) {
             playNotificationSound(
               activeUser.preferences.soundChoice,
@@ -406,7 +410,7 @@ export function SeasonaProvider({
       }
     }, 60_000);
     const handleVisibility = () => {
-      if (!document.hidden) {
+      if (!document.hidden && Date.now() - lastNotifSyncAtRef.current >= 12_000) {
         void refreshNotifications();
       }
     };
@@ -414,6 +418,7 @@ export function SeasonaProvider({
     return () => {
       clearTimeout(initialTimer);
       clearInterval(timer);
+      if (bellRingTimerRef.current) clearTimeout(bellRingTimerRef.current);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [userId, refreshNotifications]);

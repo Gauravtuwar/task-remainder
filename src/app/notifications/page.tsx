@@ -86,6 +86,7 @@ export default function NotificationsPage() {
   };
 
   const [actionBusy, setActionBusy] = useState(false);
+  const [visibleNotifCount, setVisibleNotifCount] = useState(30);
 
   const handleTaskAction = async (
     taskId: string,
@@ -191,7 +192,7 @@ export default function NotificationsPage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {notifications.map((n) => (
+                {notifications.slice(0, visibleNotifCount).map((n) => (
                   <article
                     key={n.id}
                     className="rounded-2xl border p-4"
@@ -299,6 +300,18 @@ export default function NotificationsPage() {
                     )}
                   </article>
                 ))}
+                {notifications.length > visibleNotifCount && (
+                  <div className="pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleNotifCount((c) => c + 30)}
+                      className="inline-flex min-h-[40px] items-center rounded-xl border px-4 text-xs font-semibold"
+                      style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                    >
+                      {t("common.showMore", { count: notifications.length - visibleNotifCount })}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>

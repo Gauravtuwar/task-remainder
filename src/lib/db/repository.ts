@@ -26,7 +26,7 @@ import type {
   UserStreakRecord,
 } from "@/types/seasona";
 import {
-  awardGemsIdempotent,
+  awardGemsIdempotentInTx,
   ensureUserGemsRow,
   evaluateTaskCompletionVerification,
   getGemsForDifficulty,
@@ -1147,6 +1147,7 @@ export async function listTasks(
     fromDate?: string;
     toDate?: string;
     timezone?: string;
+    limit?: number;
   },
 ): Promise<TaskRecord[]> {
   const tz = options?.timezone || "UTC";
@@ -1154,69 +1155,111 @@ export async function listTasks(
   const tomorrow = addDaysToDateString(today, 1);
   const weekEnd = addDaysToDateString(today, 7);
 
-  const [rows, rulesRows] = await Promise.all([
-    dbAll<Record<string, unknown>>(
-      `SELECT t.*,
-              (SELECT r.offset_minutes FROM reminders r WHERE r.task_id = t.id AND r.status IN ('scheduled', 'snoozed') ORDER BY r.trigger_at ASC LIMIT 1) as reminder_offset
-       FROM tasks t
-       WHERE t.user_id = ?
-       ORDER BY t.scheduled_date ASC, COALESCE(t.start_time, '23:59') ASC, t.created_at DESC`,
-      userId,
-    ),
-    dbAll<Record<string, unknown>>(
-      "SELECT * FROM recurring_rules WHERE user_id = ?",
-      userId,
-    ),
-  ]);
-  const ruleMap = new Map(rulesRows.map((r) => [String(r.id), mapRecurringRule(r)]));
+  const conditions: string[] = ["t.user_id = ?"];
+  const params: unknown[] = [userId];
 
-  return rows
-    .map((r) => {
-      const task = mapTask(r);
-      task.reminderOffsetMinutes =
-        r.reminder_offset !== null && r.reminder_offset !== undefined
-          ? Number(r.reminder_offset)
-          : null;
-      if (task.recurringRuleId) {
-        task.recurringRule = ruleMap.get(task.recurringRuleId) ?? null;
-      }
-      return task;
-    })
-    .filter((task) => {
-      if (options?.category && options.category !== "all" && task.categoryName !== options.category) {
-        return false;
-      }
-      if (options?.priority && options.priority !== "all") {
-        if (options.priority === "medium" || options.priority === "normal") {
-          if (task.priority !== "medium" && task.priority !== "normal") return false;
-        } else if (task.priority !== options.priority) {
-          return false;
-        }
-      }
-      if (options?.fromDate && task.scheduledDate < options.fromDate) return false;
-      if (options?.toDate && task.scheduledDate > options.toDate) return false;
-      if (options?.search) {
-        const q = options.search.toLowerCase();
-        const hay = `${task.title} ${task.description} ${task.categoryName} ${task.scheduledDate}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      switch (options?.filter) {
-        case "today":
-          return task.scheduledDate === today;
-        case "tomorrow":
-          return task.scheduledDate === tomorrow;
-        case "week":
-          return task.scheduledDate >= today && task.scheduledDate <= weekEnd;
-        case "completed":
-          return task.status === "completed";
-        case "pending":
-          return task.status === "pending";
-        case "overdue":
-          return isTaskOverdue(task.scheduledDate, task.startTime, task.status, tz);
-        default:
-          return true;
-      }
-    });
+  if (options?.category && options.category !== "all") {
+    conditions.push("t.category_name = ?");
+    params.push(options.category);
+  }
+  if (options?.priority && options.priority !== "all") {
+    if (options.priority === "medium" || options.priority === "normal") {
+      conditions.push("t.priority IN ('medium', 'normal')");
+    } else {
+      conditions.push("t.priority = ?");
+      params.push(options.priority);
+    }
+  }
+  if (options?.fromDate) {
+    conditions.push("t.scheduled_date >= ?");
+    params.push(options.fromDate);
+  }
+  if (options?.toDate) {
+    conditions.push("t.scheduled_date <= ?");
+    params.push(options.toDate);
+  }
+  if (options?.search?.trim()) {
+    const q = options.search.trim().toLowerCase().replace(/[\\%_]/g, "\\$&");
+    const pat = `%${q}%`;
+    conditions.push(
+      "(LOWER(t.title) LIKE ? ESCAPE '\\' OR LOWER(t.description) LIKE ? ESCAPE '\\' OR LOWER(t.category_name) LIKE ? ESCAPE '\\' OR t.scheduled_date LIKE ? ESCAPE '\\')",
+    );
+    params.push(pat, pat, pat, pat);
+  }
+
+  switch (options?.filter) {
+    case "today":
+      conditions.push("t.scheduled_date = ?");
+      params.push(today);
+      break;
+    case "tomorrow":
+      conditions.push("t.scheduled_date = ?");
+      params.push(tomorrow);
+      break;
+    case "week":
+      conditions.push("t.scheduled_date >= ? AND t.scheduled_date <= ?");
+      params.push(today, weekEnd);
+      break;
+    case "completed":
+      conditions.push("t.status = 'completed'");
+      break;
+    case "pending":
+      conditions.push("t.status = 'pending'");
+      break;
+    case "overdue":
+      conditions.push("t.status = 'pending' AND t.scheduled_date <= ?");
+      params.push(today);
+      break;
+    default:
+      break;
+  }
+
+  let limitClause = "";
+  if (options?.limit && options.limit > 0) {
+    limitClause = " LIMIT ?";
+    params.push(options.limit);
+  }
+
+  const rows = await dbAll<Record<string, unknown>>(
+    `SELECT t.*,
+            (SELECT r.offset_minutes FROM reminders r WHERE r.task_id = t.id AND r.status IN ('scheduled', 'snoozed') ORDER BY r.trigger_at ASC LIMIT 1) as reminder_offset
+     FROM tasks t
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY t.scheduled_date ASC, COALESCE(t.start_time, '23:59') ASC, t.created_at DESC${limitClause}`,
+    ...params,
+  );
+
+  const hasRecurring = rows.some((r) => Boolean(r.recurring_rule_id));
+  let ruleMap = new Map<string, RecurringRuleRecord>();
+  if (hasRecurring) {
+    const ruleIds = Array.from(
+      new Set(rows.map((r) => (r.recurring_rule_id ? String(r.recurring_rule_id) : "")).filter(Boolean)),
+    );
+    const rulePlaceholders = ruleIds.map(() => "?").join(", ");
+    const rulesRows = await dbAll<Record<string, unknown>>(
+      `SELECT * FROM recurring_rules WHERE user_id = ? AND id IN (${rulePlaceholders})`,
+      userId,
+      ...ruleIds,
+    );
+    ruleMap = new Map(rulesRows.map((r) => [String(r.id), mapRecurringRule(r)]));
+  }
+
+  const mapped = rows.map((r) => {
+    const task = mapTask(r);
+    task.reminderOffsetMinutes =
+      r.reminder_offset !== null && r.reminder_offset !== undefined
+        ? Number(r.reminder_offset)
+        : null;
+    if (task.recurringRuleId) {
+      task.recurringRule = ruleMap.get(task.recurringRuleId) ?? null;
+    }
+    return task;
+  });
+
+  if (options?.filter === "overdue") {
+    return mapped.filter((task) => isTaskOverdue(task.scheduledDate, task.startTime, task.status, tz));
+  }
+  return mapped;
 }
 
 export async function getTaskById(userId: string, taskId: string): Promise<TaskRecord | null> {
@@ -1301,6 +1344,15 @@ export class TaskVerificationError extends Error {
     super(message);
     this.name = "TaskVerificationError";
     this.verificationMethod = verificationMethod;
+  }
+}
+
+export class TaskConflictError extends Error {
+  currentUpdatedAt: string;
+  constructor(message: string, currentUpdatedAt: string) {
+    super(message);
+    this.name = "TaskConflictError";
+    this.currentUpdatedAt = currentUpdatedAt;
   }
 }
 
@@ -1415,18 +1467,59 @@ export async function createTaskWithRecurrence(
       ts,
       ts,
     );
-    const task = (await getTaskById(userId, id))!;
-    await recordTaskHistory(userId, id, {
-      action: "created",
-      newDate: task.scheduledDate,
-      newStartTime: task.startTime,
-      details: ruleId ? "Created recurring task occurrence" : "Created task",
-    });
-    // Schedule reminders for upcoming/first occurrences
+    const task: TaskRecord = {
+      id,
+      userId,
+      categoryId: catRow?.id ?? null,
+      categoryName: sanitizeText(input.categoryName, 50),
+      recurringRuleId: ruleId,
+      parentTaskId: i === 0 ? null : rootTaskId,
+      title: sanitizeText(input.title, 180),
+      description: sanitizeText(input.description || "", 2000),
+      notes: sanitizeText(input.notes || "", 4000),
+      scheduledDate: dates[i],
+      startTime: input.startTime ?? null,
+      endTime: input.endTime ?? null,
+      timezone: tz,
+      priority: input.priority,
+      status: "pending",
+      completedAt: null,
+      skippedAt: null,
+      attachmentName: input.attachmentName ?? null,
+      attachmentUrl: input.attachmentUrl ?? null,
+      attachmentSize: input.attachmentSize ?? null,
+      attachmentType: input.attachmentType ?? null,
+      googleEventId: null,
+      isBreak: Boolean(input.isBreak),
+      difficulty: input.difficulty || "easy",
+      verificationMethod: input.verificationMethod || "manual",
+      verificationStatus: "unverified",
+      verificationNote: sanitizeText(input.verificationNote || "", 1000),
+      verifiedAt: null,
+      rewardClaimed: false,
+      activityType: input.activityType ?? null,
+      targetDurationMinutes: input.targetDurationMinutes ?? null,
+      trackedSeconds: 0,
+      sortOrder: 0,
+      reminderOffsetMinutes:
+        input.reminderOffsetMinutes !== undefined ? input.reminderOffsetMinutes : null,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+
+    const sideEffects: Promise<unknown>[] = [
+      recordTaskHistory(userId, id, {
+        action: "created",
+        newDate: task.scheduledDate,
+        newStartTime: task.startTime,
+        details: ruleId ? "Created recurring task occurrence" : "Created task",
+      }),
+    ];
     if (input.reminderOffsetMinutes !== null && input.reminderOffsetMinutes !== undefined) {
-      await syncTaskReminder(userId, task, input.reminderOffsetMinutes);
+      sideEffects.push(syncTaskReminder(userId, task, input.reminderOffsetMinutes));
     }
-    created.push((await getTaskById(userId, id))!);
+    await Promise.all(sideEffects);
+    created.push(task);
   }
 
   await recordProductivitySnapshot(userId, input.scheduledDate, tz);
@@ -1461,6 +1554,7 @@ export async function updateTaskById(
     attachmentSize?: number | null;
     attachmentType?: string | null;
     editScope?: RecurrenceEditScope;
+    expectedUpdatedAt?: string;
   },
 ): Promise<TaskRecord | null> {
   const existing = await getTaskById(userId, taskId);
@@ -1469,53 +1563,14 @@ export async function updateTaskById(
   const ts = nowIso();
   const scope: RecurrenceEditScope = patch.editScope || "this_only";
 
+  if (patch.expectedUpdatedAt && existing.updatedAt !== patch.expectedUpdatedAt) {
+    throw new TaskConflictError(
+      "This task was modified on another device. Loaded the latest version instead.",
+      existing.updatedAt,
+    );
+  }
+
   const applyUpdate = async (target: TaskRecord, overrideDate?: string): Promise<TaskRecord> => {
-    const nextStatus = patch.status ?? target.status;
-
-    // Prevent duplicate completion if already completed and no other field is being changed
-    let verificationStatus: TaskVerificationStatus =
-      patch.verificationStatus ?? target.verificationStatus;
-    let verificationNote =
-      patch.verificationNote !== undefined
-        ? sanitizeText(patch.verificationNote, 1000)
-        : target.verificationNote;
-    let verifiedAt = target.verifiedAt;
-    let verificationReason = "";
-
-    if (nextStatus === "completed" && target.status !== "completed") {
-      const verdict = evaluateTaskCompletionVerification(target, {
-        confirmCompletion: patch.confirmCompletion,
-        verificationNote: patch.verificationNote ?? patch.notes,
-        attachmentUrl:
-          patch.attachmentUrl !== undefined ? patch.attachmentUrl : target.attachmentUrl,
-      });
-      if (!verdict.eligible) {
-        throw new TaskVerificationError(
-          verdict.error || "Task verification required before completing.",
-          target.verificationMethod,
-        );
-      }
-      verificationStatus = "verified";
-      verifiedAt = target.verifiedAt || ts;
-      verificationReason = verdict.reason;
-      if (!verificationNote && verdict.reason) {
-        verificationNote = verdict.reason;
-      }
-    }
-
-    const completedAt =
-      nextStatus === "completed"
-        ? target.completedAt || ts
-        : nextStatus === "pending"
-          ? null
-          : target.completedAt;
-    const skippedAt =
-      nextStatus === "skipped"
-        ? target.skippedAt || ts
-        : nextStatus === "pending"
-          ? null
-          : target.skippedAt;
-
     let catId = target.categoryId;
     const nextCatName = patch.categoryName ? sanitizeText(patch.categoryName, 50) : target.categoryName;
     if (patch.categoryName) {
@@ -1527,86 +1582,171 @@ export async function updateTaskById(
       catId = catRow?.id ?? null;
     }
 
-    const nextDate = overrideDate ?? patch.scheduledDate ?? target.scheduledDate;
-    const nextStartTime = patch.startTime !== undefined ? patch.startTime : target.startTime;
-    const nextEndTime = patch.endTime !== undefined ? patch.endTime : target.endTime;
-
-    const nextDifficulty = patch.difficulty ?? target.difficulty;
-    const nextVerificationMethod = patch.verificationMethod ?? target.verificationMethod;
-
-    await dbRun(
-      `UPDATE tasks SET
-        category_id = ?, category_name = ?, title = ?, description = ?, notes = ?,
-        scheduled_date = ?, start_time = ?, end_time = ?, timezone = ?, priority = ?,
-        status = ?, completed_at = ?, skipped_at = ?, is_break = ?,
-        difficulty = ?, verification_method = ?, verification_status = ?, verification_note = ?, verified_at = ?,
-        activity_type = ?, target_duration_minutes = ?,
-        attachment_name = ?, attachment_url = ?, attachment_size = ?, attachment_type = ?,
-        recurring_rule_id = ?, updated_at = ?
-       WHERE id = ? AND user_id = ?`,
-      catId,
-      nextCatName,
-      patch.title !== undefined ? sanitizeText(patch.title, 180) : target.title,
-      patch.description !== undefined ? sanitizeText(patch.description, 2000) : target.description,
-      patch.notes !== undefined ? sanitizeText(patch.notes, 4000) : target.notes,
-      nextDate,
-      nextStartTime,
-      nextEndTime,
-      patch.timezone ?? target.timezone,
-      patch.priority ?? target.priority,
-      nextStatus,
-      completedAt,
-      skippedAt,
-      dbBool(patch.isBreak !== undefined ? Boolean(patch.isBreak) : Boolean(target.isBreak)),
-      nextDifficulty,
-      nextVerificationMethod,
-      verificationStatus,
-      verificationNote,
-      verifiedAt,
-      patch.activityType !== undefined ? patch.activityType : target.activityType,
-      patch.targetDurationMinutes !== undefined
-        ? patch.targetDurationMinutes
-        : target.targetDurationMinutes,
-      patch.attachmentName !== undefined ? patch.attachmentName : target.attachmentName,
-      patch.attachmentUrl !== undefined ? patch.attachmentUrl : target.attachmentUrl,
-      patch.attachmentSize !== undefined ? patch.attachmentSize : target.attachmentSize,
-      patch.attachmentType !== undefined ? patch.attachmentType : target.attachmentType,
-      scope === "this_only" && existing.recurringRuleId && patch.scheduledDate
-        ? null
-        : target.recurringRuleId,
-      ts,
-      target.id,
-      userId,
-    );
-
-    if (nextStatus === "completed" && target.status !== "completed" && !target.rewardClaimed) {
-      const rewardGems = getGemsForDifficulty(nextDifficulty);
-      const awardRes = await awardGemsIdempotent(userId, {
-        delta: rewardGems,
-        txType: "task_reward",
-        sourceId: target.id,
-        dedupeKey: `task_reward:${target.id}`,
-        description: `Completed ${nextDifficulty} task "${patch.title !== undefined ? sanitizeText(patch.title, 120) : target.title}" (+${rewardGems} Gem${rewardGems === 1 ? "" : "s"})`,
-      });
-      if (awardRes.awarded) {
-        await dbRun(
-          "UPDATE tasks SET reward_claimed = TRUE WHERE id = ? AND user_id = ?",
+    const txResult = await withDbTransaction(async (tx) => {
+      if (isPostgresMode()) {
+        await tx.get(
+          "SELECT id FROM tasks WHERE id = ? AND user_id = ? FOR UPDATE",
           target.id,
           userId,
         );
       }
-    }
+
+      const freshRow = await tx.get<Record<string, unknown>>(
+        "SELECT * FROM tasks WHERE id = ? AND user_id = ?",
+        target.id,
+        userId,
+      );
+      const current = freshRow ? mapTask(freshRow) : target;
+
+      if (
+        target.id === existing.id &&
+        patch.expectedUpdatedAt &&
+        current.updatedAt !== patch.expectedUpdatedAt
+      ) {
+        throw new TaskConflictError(
+          "This task was modified on another device. Loaded the latest version instead.",
+          current.updatedAt,
+        );
+      }
+
+      const nextStatus = patch.status ?? current.status;
+      let verificationStatus: TaskVerificationStatus =
+        patch.verificationStatus ?? current.verificationStatus;
+      let verificationNote =
+        patch.verificationNote !== undefined
+          ? sanitizeText(patch.verificationNote, 1000)
+          : current.verificationNote;
+      let verifiedAt = current.verifiedAt;
+      let verificationReason = "";
+
+      if (nextStatus === "completed" && current.status !== "completed") {
+        const verdict = evaluateTaskCompletionVerification(current, {
+          confirmCompletion: patch.confirmCompletion,
+          verificationNote: patch.verificationNote ?? patch.notes,
+          attachmentUrl:
+            patch.attachmentUrl !== undefined ? patch.attachmentUrl : current.attachmentUrl,
+        });
+        if (!verdict.eligible) {
+          throw new TaskVerificationError(
+            verdict.error || "Task verification required before completing.",
+            current.verificationMethod,
+          );
+        }
+        verificationStatus = "verified";
+        verifiedAt = current.verifiedAt || ts;
+        verificationReason = verdict.reason;
+        if (!verificationNote && verdict.reason) {
+          verificationNote = verdict.reason;
+        }
+      }
+
+      const completedAt =
+        nextStatus === "completed"
+          ? current.completedAt || ts
+          : nextStatus === "pending"
+            ? null
+            : current.completedAt;
+      const skippedAt =
+        nextStatus === "skipped"
+          ? current.skippedAt || ts
+          : nextStatus === "pending"
+            ? null
+            : current.skippedAt;
+
+      const nextDate = overrideDate ?? patch.scheduledDate ?? current.scheduledDate;
+      const nextStartTime = patch.startTime !== undefined ? patch.startTime : current.startTime;
+      const nextEndTime = patch.endTime !== undefined ? patch.endTime : current.endTime;
+      const nextDifficulty = patch.difficulty ?? current.difficulty;
+      const nextVerificationMethod = patch.verificationMethod ?? current.verificationMethod;
+      const nextTitle = patch.title !== undefined ? sanitizeText(patch.title, 180) : current.title;
+
+      await tx.run(
+        `UPDATE tasks SET
+          category_id = ?, category_name = ?, title = ?, description = ?, notes = ?,
+          scheduled_date = ?, start_time = ?, end_time = ?, timezone = ?, priority = ?,
+          status = ?, completed_at = ?, skipped_at = ?, is_break = ?,
+          difficulty = ?, verification_method = ?, verification_status = ?, verification_note = ?, verified_at = ?,
+          activity_type = ?, target_duration_minutes = ?,
+          attachment_name = ?, attachment_url = ?, attachment_size = ?, attachment_type = ?,
+          recurring_rule_id = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?`,
+        catId,
+        nextCatName,
+        nextTitle,
+        patch.description !== undefined ? sanitizeText(patch.description, 2000) : current.description,
+        patch.notes !== undefined ? sanitizeText(patch.notes, 4000) : current.notes,
+        nextDate,
+        nextStartTime,
+        nextEndTime,
+        patch.timezone ?? current.timezone,
+        patch.priority ?? current.priority,
+        nextStatus,
+        completedAt,
+        skippedAt,
+        dbBool(patch.isBreak !== undefined ? Boolean(patch.isBreak) : Boolean(current.isBreak)),
+        nextDifficulty,
+        nextVerificationMethod,
+        verificationStatus,
+        verificationNote,
+        verifiedAt,
+        patch.activityType !== undefined ? patch.activityType : current.activityType,
+        patch.targetDurationMinutes !== undefined
+          ? patch.targetDurationMinutes
+          : current.targetDurationMinutes,
+        patch.attachmentName !== undefined ? patch.attachmentName : current.attachmentName,
+        patch.attachmentUrl !== undefined ? patch.attachmentUrl : current.attachmentUrl,
+        patch.attachmentSize !== undefined ? patch.attachmentSize : current.attachmentSize,
+        patch.attachmentType !== undefined ? patch.attachmentType : current.attachmentType,
+        scope === "this_only" && existing.recurringRuleId && patch.scheduledDate
+          ? null
+          : current.recurringRuleId,
+        ts,
+        current.id,
+        userId,
+      );
+
+      let rewardClaimedNow = current.rewardClaimed;
+      if (nextStatus === "completed" && current.status !== "completed" && !current.rewardClaimed) {
+        const rewardGems = getGemsForDifficulty(nextDifficulty);
+        const awardRes = await awardGemsIdempotentInTx(tx, userId, {
+          delta: rewardGems,
+          txType: "task_reward",
+          sourceId: current.id,
+          dedupeKey: `task_reward:${current.id}`,
+          description: `Completed ${nextDifficulty} task "${nextTitle.slice(0, 120)}" (+${rewardGems} Gem${rewardGems === 1 ? "" : "s"})`,
+        });
+        if (awardRes.awarded) {
+          rewardClaimedNow = true;
+          await tx.run(
+            "UPDATE tasks SET reward_claimed = TRUE WHERE id = ? AND user_id = ?",
+            current.id,
+            userId,
+          );
+        }
+      }
+
+      return {
+        current,
+        nextStatus,
+        nextDate,
+        nextStartTime,
+        verificationReason,
+        rewardClaimedNow,
+      };
+    });
+
+    const { current, nextStatus, nextDate, nextStartTime, verificationReason } = txResult;
 
     const refreshed = (await getTaskById(userId, target.id))!;
     let nextOffset =
       patch.reminderOffsetMinutes !== undefined
         ? patch.reminderOffsetMinutes
-        : target.reminderOffsetMinutes;
+        : current.reminderOffsetMinutes;
 
     // When undoing completion/skip, restore the task's most recent reminder offset if present
     if (
       nextStatus === "pending" &&
-      target.status !== "pending" &&
+      current.status !== "pending" &&
       (nextOffset === null || nextOffset === undefined)
     ) {
       const prevRem = await dbGet<{ offset_minutes: number }>(
@@ -1630,8 +1770,8 @@ export async function updateTaskById(
 
     await recordProductivitySnapshot(userId, refreshed.scheduledDate, refreshed.timezone);
     const scheduleChanged =
-      nextDate !== target.scheduledDate || nextStartTime !== target.startTime;
-    const statusChanged = nextStatus !== target.status;
+      nextDate !== current.scheduledDate || nextStartTime !== current.startTime;
+    const statusChanged = nextStatus !== current.status;
 
     if (statusChanged) {
       await recordTaskHistory(userId, target.id, {
@@ -1641,36 +1781,36 @@ export async function updateTaskById(
             : nextStatus === "skipped"
               ? "skipped"
               : "reopened",
-        previousDate: target.scheduledDate,
-        previousStartTime: target.startTime,
+        previousDate: current.scheduledDate,
+        previousStartTime: current.startTime,
         newDate: nextDate,
         newStartTime: nextStartTime,
         details:
           nextStatus === "completed" && verificationReason
             ? `Completed (${verificationReason})`
-            : `Status changed from ${target.status} to ${nextStatus}`,
+            : `Status changed from ${current.status} to ${nextStatus}`,
       });
     } else if (scheduleChanged) {
       await recordTaskHistory(userId, target.id, {
         action: "rescheduled",
-        previousDate: target.scheduledDate,
-        previousStartTime: target.startTime,
+        previousDate: current.scheduledDate,
+        previousStartTime: current.startTime,
         newDate: nextDate,
         newStartTime: nextStartTime,
-        details: `Rescheduled from ${target.scheduledDate} ${target.startTime || ""} to ${nextDate} ${nextStartTime || ""}`.trim(),
+        details: `Rescheduled from ${current.scheduledDate} ${current.startTime || ""} to ${nextDate} ${nextStartTime || ""}`.trim(),
       });
     } else {
       await recordTaskHistory(userId, target.id, {
         action: "edited",
-        previousDate: target.scheduledDate,
-        previousStartTime: target.startTime,
+        previousDate: current.scheduledDate,
+        previousStartTime: current.startTime,
         newDate: nextDate,
         newStartTime: nextStartTime,
         details: "Updated task details",
       });
     }
 
-    return (await getTaskById(userId, target.id))!;
+    return refreshed;
   };
 
   if (existing.recurringRuleId && scope !== "this_only") {
@@ -2220,44 +2360,65 @@ export async function deleteNote(userId: string, noteId: string): Promise<boolea
 }
 
 export async function getProductivityInsights(userId: string, timezone = "UTC") {
-  const [tasks, records] = await Promise.all([
-    listTasks(userId, { timezone }),
-    listProductivityRecords(userId),
-  ]);
   const today = getTodayDateString(timezone);
   const weekStart = addDaysToDateString(today, -6);
 
-  let completedToday = 0;
+  const [catStatusRows, weekDateRows, overdueCandidateRows, records] = await Promise.all([
+    dbAll<{ category_name: string; status: string; cnt: number | string }>(
+      "SELECT category_name, status, COUNT(*) as cnt FROM tasks WHERE user_id = ? GROUP BY category_name, status",
+      userId,
+    ),
+    dbAll<{ scheduled_date: string; status: string; cnt: number | string }>(
+      `SELECT scheduled_date, status, COUNT(*) as cnt
+       FROM tasks
+       WHERE user_id = ? AND scheduled_date >= ? AND scheduled_date <= ?
+       GROUP BY scheduled_date, status`,
+      userId,
+      weekStart,
+      today,
+    ),
+    dbAll<{ scheduled_date: string; start_time: string | null; status: string }>(
+      "SELECT scheduled_date, start_time, status FROM tasks WHERE user_id = ? AND status = 'pending' AND scheduled_date <= ?",
+      userId,
+      today,
+    ),
+    listProductivityRecords(userId),
+  ]);
+
   let pendingTotal = 0;
+  const byCategory: Record<string, { total: number; completed: number }> = {};
+  for (const r of catStatusRows) {
+    const cnt = Number(r.cnt ?? 0);
+    const cat = String(r.category_name || "Personal");
+    const bucket = byCategory[cat] ?? (byCategory[cat] = { total: 0, completed: 0 });
+    bucket.total += cnt;
+    if (r.status === "completed") bucket.completed += cnt;
+    if (r.status === "pending") pendingTotal += cnt;
+  }
+
   let overdueTotal = 0;
+  for (const r of overdueCandidateRows) {
+    if (isTaskOverdue(String(r.scheduled_date), r.start_time ? String(r.start_time) : null, String(r.status), timezone)) {
+      overdueTotal += 1;
+    }
+  }
+
+  let completedToday = 0;
   let weekTotal = 0;
   let weekCompleted = 0;
-  const byCategory: Record<string, { total: number; completed: number }> = {};
   const byDate = new Map<string, { total: number; completed: number }>();
-
-  for (const t of tasks) {
-    if (t.scheduledDate === today && t.status === "completed") completedToday += 1;
-    if (t.status === "pending") pendingTotal += 1;
-    if (isTaskOverdue(t.scheduledDate, t.startTime, t.status, timezone)) overdueTotal += 1;
-    if (t.scheduledDate >= weekStart && t.scheduledDate <= today) {
-      weekTotal += 1;
-      if (t.status === "completed") weekCompleted += 1;
+  for (const r of weekDateRows) {
+    const cnt = Number(r.cnt ?? 0);
+    const d = String(r.scheduled_date);
+    weekTotal += cnt;
+    if (r.status === "completed") {
+      weekCompleted += cnt;
+      if (d === today) completedToday += cnt;
     }
-
-    const catBucket = byCategory[t.categoryName] ?? (byCategory[t.categoryName] = { total: 0, completed: 0 });
-    catBucket.total += 1;
-    if (t.status === "completed") catBucket.completed += 1;
-
-    const dateBucket = byDate.get(t.scheduledDate);
-    if (dateBucket) {
-      dateBucket.total += 1;
-      if (t.status === "completed") dateBucket.completed += 1;
-    } else {
-      byDate.set(t.scheduledDate, {
-        total: 1,
-        completed: t.status === "completed" ? 1 : 0,
-      });
-    }
+    const bucket = byDate.get(d) ?? { total: 0, completed: 0 };
+    bucket.total += cnt;
+    if (r.status === "completed") bucket.completed += cnt;
+    byDate.set(d, bucket);
   }
 
   const todayStats = byDate.get(today) ?? { total: 0, completed: 0 };
@@ -2558,7 +2719,8 @@ export async function evaluateUserStreak(
   if (!row) {
     await dbRun(
       `INSERT INTO user_streaks (id, user_id, current_streak, longest_streak, is_frozen, recovered_dates_json, total_fines_paid_inr, unfreeze_count, updated_at)
-       VALUES (?, ?, 0, 0, FALSE, '[]', 0, 0, ?)`,
+       VALUES (?, ?, 0, 0, FALSE, '[]', 0, 0, ?)
+       ON CONFLICT(user_id) DO NOTHING`,
       crypto.randomUUID(),
       userId,
       ts,
@@ -2580,20 +2742,35 @@ export async function evaluateUserStreak(
   const protectedSet = new Set(protectedDates);
   let streakFreezesOwned = Number(row.streak_freezes_owned ?? 0);
 
-  const completedRows = await dbAll<{ scheduled_date: string }>(
-    `SELECT scheduled_date FROM tasks
-     WHERE user_id = ? AND status = 'completed' AND scheduled_date <= ?`,
-    userId,
-    today,
-  );
+  const [distinctDates, todayCountRow] = await Promise.all([
+    floorDate
+      ? dbAll<{ scheduled_date: string }>(
+          `SELECT DISTINCT scheduled_date FROM tasks
+           WHERE user_id = ? AND status = 'completed' AND scheduled_date >= ? AND scheduled_date <= ?`,
+          userId,
+          floorDate,
+          today,
+        )
+      : dbAll<{ scheduled_date: string }>(
+          `SELECT DISTINCT scheduled_date FROM tasks
+           WHERE user_id = ? AND status = 'completed' AND scheduled_date <= ?`,
+          userId,
+          today,
+        ),
+    dbGet<{ cnt: number | string }>(
+      `SELECT COUNT(*) as cnt FROM tasks
+       WHERE user_id = ? AND status = 'completed' AND scheduled_date = ?`,
+      userId,
+      today,
+    ),
+  ]);
 
   const activeSet = new Set<string>();
-  let completedTodayCount = 0;
-  for (const r of completedRows) {
+  const completedTodayCount = Number(todayCountRow?.cnt ?? 0);
+  for (const r of distinctDates) {
     const d = String(r.scheduled_date);
     if (floorDate && d < floorDate) continue;
     activeSet.add(d);
-    if (d === today) completedTodayCount += 1;
   }
 
   const sortedActive = Array.from(activeSet).sort();
@@ -2888,4 +3065,45 @@ export async function consumeOAuthStateRecord(
     fromPage: row.from_page === "signup" ? "signup" : "login",
     origin: row.origin,
   };
+}
+
+export async function getIdempotencyKeyResult(
+  keyId: string,
+): Promise<{ statusCode: number; body: Record<string, unknown> } | null> {
+  const nowMs = Date.now();
+  const row = await dbGet<{ status_code: number; response_json: string; expires_at: number }>(
+    "SELECT status_code, response_json, expires_at FROM idempotency_keys WHERE key_id = ?",
+    keyId.slice(0, 180),
+  );
+  if (!row || Number(row.expires_at) <= nowMs) return null;
+  try {
+    return {
+      statusCode: Number(row.status_code),
+      body: JSON.parse(String(row.response_json)) as Record<string, unknown>,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveIdempotencyKeyResult(
+  keyId: string,
+  statusCode: number,
+  body: Record<string, unknown>,
+  ttlMs = 120_000,
+): Promise<void> {
+  const nowMs = Date.now();
+  await dbRun(
+    `INSERT INTO idempotency_keys (key_id, status_code, response_json, expires_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(key_id) DO NOTHING`,
+    keyId.slice(0, 180),
+    statusCode,
+    JSON.stringify(body),
+    nowMs + ttlMs,
+  ).catch(() => undefined);
+
+  if (Math.random() < 0.02) {
+    await dbRun("DELETE FROM idempotency_keys WHERE expires_at <= ?", nowMs).catch(() => undefined);
+  }
 }

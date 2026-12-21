@@ -66,6 +66,7 @@ export const en = {
     offlineDesc: "Your personal tasks, notes, and account records stay private and are not cached offline on shared browsers. Reconnect to the internet to continue syncing with TASKER.",
     tryAgain: "Try Again",
     loadErrorToast: "Could not load latest data. Please check your connection and try again.",
+    showMore: "Show more ({count})",
     returnHome: "← Return to TASKER",
   },
   nav: {

@@ -128,6 +128,15 @@ export function getPgPool(): Pool {
     ? parsed.host === "localhost" || parsed.host === "127.0.0.1"
     : connStr.includes("localhost") || connStr.includes("127.0.0.1");
 
+  const poolConfig = {
+    max: process.env.VERCEL ? 5 : 15,
+    idleTimeoutMillis: 15_000,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
+    allowExitOnIdle: Boolean(process.env.VERCEL),
+    ssl: isLocal ? false : { rejectUnauthorized: false },
+  };
+
   const pool = parsed
     ? new Pool({
         host: parsed.host,
@@ -135,20 +144,16 @@ export function getPgPool(): Pool {
         user: parsed.user,
         password: parsed.password,
         database: parsed.database,
-        max: process.env.VERCEL ? 3 : 10,
-        idleTimeoutMillis: 20_000,
-        connectionTimeoutMillis: 10_000,
-        statement_timeout: 15_000,
-        ssl: isLocal ? false : { rejectUnauthorized: false },
+        ...poolConfig,
       })
     : new Pool({
         connectionString: sanitizePgConnectionString(connStr),
-        max: process.env.VERCEL ? 3 : 10,
-        idleTimeoutMillis: 20_000,
-        connectionTimeoutMillis: 10_000,
-        statement_timeout: 15_000,
-        ssl: isLocal ? false : { rejectUnauthorized: false },
+        ...poolConfig,
       });
+
+  pool.on("error", (err) => {
+    console.warn(`[TASKER PG Pool] Idle client error: ${err?.message || "unknown"}`);
+  });
 
   globalForPg.__taskerPgPool = pool;
   globalForPg.__taskerPgUrl = connStr;
@@ -564,6 +569,13 @@ async function initPgSchema(pool: Pool): Promise<void> {
       reset_at BIGINT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      key_id TEXT PRIMARY KEY,
+      status_code INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      expires_at BIGINT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS daily_plans (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -625,10 +637,13 @@ async function initPgSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_tasks_user_date ON tasks(user_id, scheduled_date);
     CREATE INDEX IF NOT EXISTS idx_tasks_user_status ON tasks(user_id, status);
     CREATE INDEX IF NOT EXISTS idx_tasks_user_status_date ON tasks(user_id, status, scheduled_date);
+    CREATE INDEX IF NOT EXISTS idx_tasks_user_rule_date ON tasks(user_id, recurring_rule_id, scheduled_date);
     CREATE INDEX IF NOT EXISTS idx_task_history_task ON task_history(user_id, task_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(status, trigger_at);
     CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(user_id, task_id);
+    CREATE INDEX IF NOT EXISTS idx_reminders_task_status_trigger ON reminders(task_id, status, trigger_at);
     CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications(user_id, is_read, created_at);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_kind_created ON notifications(user_id, kind, created_at);
     CREATE INDEX IF NOT EXISTS idx_notes_user_date ON daily_notes(user_id, note_date);
     CREATE INDEX IF NOT EXISTS idx_routines_user_period ON daily_routines(user_id, period);
     CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
@@ -643,8 +658,10 @@ async function initPgSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_habits_user ON habits(user_id, is_active);
     CREATE INDEX IF NOT EXISTS idx_habits_user_active ON habits(user_id, is_active, created_at);
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
+    CREATE INDEX IF NOT EXISTS idx_habit_logs_habit_date ON habit_logs(habit_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+    CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_at);
     CREATE INDEX IF NOT EXISTS idx_daily_plans_user_date ON daily_plans(user_id, plan_date);
     CREATE INDEX IF NOT EXISTS idx_alarms_user_next ON alarms(user_id, is_enabled, next_trigger_at);
     CREATE INDEX IF NOT EXISTS idx_alarms_due ON alarms(is_enabled, next_trigger_at);

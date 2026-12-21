@@ -27,6 +27,7 @@ import {
   getCurrentTimeString,
   getTodayDateString,
   isValidTimeZone,
+  zonedWallClockToUtc,
 } from "../dates";
 import { sendTransactionalEmail } from "../email";
 import { generateOpaqueToken, sanitizeText } from "../security";
@@ -105,7 +106,7 @@ export async function listGemTransactions(
   }));
 }
 
-async function awardGemsIdempotentInTx(
+export async function awardGemsIdempotentInTx(
   tx: DbExecutor,
   userId: string,
   params: {
@@ -977,13 +978,20 @@ export async function getGroupLeaderboard(
     return { entries: [], error: "You must be a member of this group to view its leaderboard." };
   }
 
-  const today = getTodayDateString(timezone);
+  const safeTz = isValidTimeZone(timezone) ? timezone : "UTC";
+  const today = getTodayDateString(safeTz);
   const startDate =
     period === "daily"
       ? today
       : period === "weekly"
         ? addDaysToDateString(today, -6)
         : addDaysToDateString(today, -29);
+  const rangeStartIso = zonedWallClockToUtc(startDate, "00:00", safeTz).toISOString();
+  const rangeEndExclusiveIso = zonedWallClockToUtc(
+    addDaysToDateString(today, 1),
+    "00:00",
+    safeTz,
+  ).toISOString();
 
   const members = await dbAll<{
     user_id: string;
@@ -1029,12 +1037,12 @@ export async function getGroupLeaderboard(
          WHERE user_id IN (${placeholders})
            AND delta > 0
            AND tx_type IN ('task_reward', 'activity_reward', 'habit_bonus')
-           AND substr(CAST(created_at AS TEXT), 1, 10) >= ?
-           AND substr(CAST(created_at AS TEXT), 1, 10) <= ?
+           AND created_at >= ?
+           AND created_at < ?
          GROUP BY user_id`,
         ...sharedUserIds,
-        startDate,
-        today,
+        rangeStartIso,
+        rangeEndExclusiveIso,
       ),
       dbAll<{ user_id: string; cnt: number }>(
         `SELECT user_id, COUNT(*) as cnt
@@ -1238,36 +1246,39 @@ export async function toggleHabitCompletion(
   timezone = "UTC",
   dateStr?: string,
 ): Promise<{ habit: HabitRecord | null; completed: boolean }> {
-  const exists = await dbGet(
-    "SELECT id FROM habits WHERE id = ? AND user_id = ?",
-    habitId,
-    userId,
-  );
-  if (!exists) return { habit: null, completed: false };
-
   const targetDate = dateStr || getTodayDateString(timezone);
-  const log = await dbGet<{ id: string }>(
-    "SELECT id FROM habit_logs WHERE habit_id = ? AND completed_date = ?",
-    habitId,
-    targetDate,
-  );
+  const completed = await withDbTransaction(async (tx) => {
+    const exists = await tx.get(
+      "SELECT id FROM habits WHERE id = ? AND user_id = ?",
+      habitId,
+      userId,
+    );
+    if (!exists) return null;
 
-  let completed = false;
-  if (log) {
-    await dbRun("DELETE FROM habit_logs WHERE id = ?", log.id);
-    completed = false;
-  } else {
-    await dbRun(
+    const del = await tx.run(
+      "DELETE FROM habit_logs WHERE habit_id = ? AND user_id = ? AND completed_date = ?",
+      habitId,
+      userId,
+      targetDate,
+    );
+    if (del.changes > 0) {
+      return false;
+    }
+
+    await tx.run(
       `INSERT INTO habit_logs (id, habit_id, user_id, completed_date, completed_at)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(habit_id, completed_date) DO NOTHING`,
       crypto.randomUUID(),
       habitId,
       userId,
       targetDate,
       nowIso(),
     );
-    completed = true;
-  }
+    return true;
+  });
+
+  if (completed === null) return { habit: null, completed: false };
 
   return {
     habit: (await listHabitsWithStats(userId, timezone)).find((h) => h.id === habitId) ?? null,
@@ -1376,14 +1387,21 @@ export async function processDueHabitReminders(
       );
 
   const delivered: Array<{ userId: string; notification: NotificationRecord }> = [];
-  for (const row of userRows) {
-    const notifications = await createHabitReminderNotifications(
-      row.user_id,
-      row.timezone || "UTC",
-      now,
+  const CHUNK_SIZE = 5;
+  for (let i = 0; i < userRows.length; i += CHUNK_SIZE) {
+    const batch = userRows.slice(i, i + CHUNK_SIZE);
+    const batchResults = await Promise.all(
+      batch.map(async (row) => {
+        const notifications = await createHabitReminderNotifications(
+          row.user_id,
+          row.timezone || "UTC",
+          now,
+        );
+        return notifications.map((notification) => ({ userId: row.user_id, notification }));
+      }),
     );
-    for (const notification of notifications) {
-      delivered.push({ userId: row.user_id, notification });
+    for (const items of batchResults) {
+      delivered.push(...items);
     }
   }
   return delivered;
@@ -1407,44 +1425,50 @@ export async function computeWeeklyProductivityReport(
   timezone = "UTC",
   now = new Date(),
 ): Promise<WeeklyProductivityReport> {
-  const rangeEnd = getTodayDateString(timezone, now);
+  const safeTz = isValidTimeZone(timezone) ? timezone : "UTC";
+  const rangeEnd = getTodayDateString(safeTz, now);
   const rangeStart = addDaysToDateString(rangeEnd, -6);
   const weekKey = getIsoWeekKey(rangeEnd);
+  const gemRangeStartIso = zonedWallClockToUtc(rangeStart, "00:00", safeTz).toISOString();
+  const gemRangeEndExclusiveIso = zonedWallClockToUtc(
+    addDaysToDateString(rangeEnd, 1),
+    "00:00",
+    safeTz,
+  ).toISOString();
 
-  const weekTasks = await dbAll<{
-    scheduled_date: string;
-    status: string;
-    category_name: string;
-  }>(
-    "SELECT scheduled_date, status, category_name FROM tasks WHERE user_id = ? AND scheduled_date >= ? AND scheduled_date <= ?",
-    userId,
-    rangeStart,
-    rangeEnd,
-  );
+  const [weekTasks, gemAgg, streakRow, habits] = await Promise.all([
+    dbAll<{
+      scheduled_date: string;
+      status: string;
+      category_name: string;
+    }>(
+      "SELECT scheduled_date, status, category_name FROM tasks WHERE user_id = ? AND scheduled_date >= ? AND scheduled_date <= ?",
+      userId,
+      rangeStart,
+      rangeEnd,
+    ),
+    dbGet<{ earned: number; spent: number }>(
+      `SELECT
+         COALESCE(SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END), 0) as earned,
+         COALESCE(SUM(CASE WHEN delta < 0 THEN ABS(delta) ELSE 0 END), 0) as spent
+       FROM gem_transactions
+       WHERE user_id = ? AND created_at >= ? AND created_at < ?`,
+      userId,
+      gemRangeStartIso,
+      gemRangeEndExclusiveIso,
+    ),
+    dbGet<{ current_streak?: number; longest_streak?: number }>(
+      "SELECT current_streak, longest_streak FROM user_streaks WHERE user_id = ?",
+      userId,
+    ),
+    listHabitsWithStats(userId, safeTz, now),
+  ]);
 
   const tasksCompleted = weekTasks.filter((t) => t.status === "completed").length;
   const tasksRemaining = weekTasks.filter((t) => t.status === "pending").length;
   const totalInRange = weekTasks.length;
   const weeklyProductivityPct =
     totalInRange > 0 ? Math.round((tasksCompleted / totalInRange) * 100) : 0;
-
-  const gemAgg = await dbGet<{ earned: number; spent: number }>(
-    `SELECT
-       COALESCE(SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END), 0) as earned,
-       COALESCE(SUM(CASE WHEN delta < 0 THEN ABS(delta) ELSE 0 END), 0) as spent
-     FROM gem_transactions
-     WHERE user_id = ? AND substr(CAST(created_at AS TEXT), 1, 10) >= ? AND substr(CAST(created_at AS TEXT), 1, 10) <= ?`,
-    userId,
-    rangeStart,
-    rangeEnd,
-  );
-
-  const streakRow = await dbGet<{ current_streak?: number; longest_streak?: number }>(
-    "SELECT current_streak, longest_streak FROM user_streaks WHERE user_id = ?",
-    userId,
-  );
-
-  const habits = await listHabitsWithStats(userId, timezone, now);
   const habitsCompleted = habits.reduce((acc, h) => acc + h.weeklyCompletions, 0);
   const habitExpected = habits.reduce(
     (acc, h) => acc + (h.frequency === "daily" ? 7 : h.targetDaysPerWeek),

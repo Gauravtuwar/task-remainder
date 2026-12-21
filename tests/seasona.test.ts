@@ -61,6 +61,8 @@ import {
   findOrCreateGoogleUser,
   findUserById,
   getAuthenticatedUserById,
+  getIdempotencyKeyResult,
+  getProductivityInsights,
   getSessionUserByToken,
   getTaskById,
   inspectSessionByToken,
@@ -72,6 +74,7 @@ import {
   listTasks,
   listUserActiveSessions,
   markEmailVerified,
+  saveIdempotencyKeyResult,
   MAX_ACTIVE_DEVICES_MESSAGE,
   MAX_ACTIVE_DEVICES_PER_USER,
   MaxActiveDevicesError,
@@ -83,6 +86,7 @@ import {
   SESSION_INACTIVITY_MAX_MS,
   toggleRoutineCompletedToday,
   TaskVerificationError,
+  TaskConflictError,
   unfreezeUserStreakWithFine,
   updatePreferences,
   updateTaskById,
@@ -2460,5 +2464,75 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     expect(toggledTwice?.lastCompletedDate).toBeNull();
     expect(await deleteRoutine(other.id, routine.id)).toBe(false);
     expect(await deleteRoutine(owner.id, routine.id)).toBe(true);
+  });
+
+  it("handles concurrent task completion, optimistic conflict rejection, atomic habit toggles, persisted idempotency, and SQL insights aggregation", async () => {
+    const user = await createUserAccount({
+      email: "scale.concurrency@tasker.test",
+      fullName: "Scale Tester",
+      passwordHash: hashPassword("Tasker#2026"),
+      authProvider: "email",
+      emailVerified: true,
+    });
+
+    // 1. Concurrent completions on the same hard task award +3 Gems strictly once
+    const [task] = await createTaskWithRecurrence(user.id, {
+      title: "100% Critical Launch Checklist",
+      scheduledDate: "2026-12-21",
+      priority: "urgent",
+      categoryName: "Work",
+      difficulty: "hard",
+    });
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        updateTaskById(user.id, task.id, { status: "completed", confirmCompletion: true }),
+      ),
+    );
+    expect(results.every((r) => r?.status === "completed")).toBe(true);
+    expect((await getUserGems(user.id)).balance).toBe(3);
+
+    // 2. Optimistic concurrency check: stale expectedUpdatedAt rejects cleanly without overwriting newer edit
+    const [syncTask] = await createTaskWithRecurrence(user.id, {
+      title: "Multi-Device Draft",
+      scheduledDate: "2026-12-21",
+      priority: "medium",
+      categoryName: "Personal",
+    });
+    const editedOnDeviceA = await updateTaskById(user.id, syncTask.id, {
+      title: "Device A Edited Title",
+      expectedUpdatedAt: syncTask.updatedAt,
+    });
+    expect(editedOnDeviceA?.title).toBe("Device A Edited Title");
+    await expect(
+      updateTaskById(user.id, syncTask.id, {
+        title: "Stale Device B Overwrite",
+        expectedUpdatedAt: syncTask.updatedAt,
+      }),
+    ).rejects.toBeInstanceOf(TaskConflictError);
+    expect((await getTaskById(user.id, syncTask.id))?.title).toBe("Device A Edited Title");
+
+    // 3. Concurrent habit toggle executes cleanly without unique constraint collision
+    const habit = await createHabit(user.id, {
+      title: "Concurrent Stretch",
+      category: "exercise",
+      frequency: "daily",
+      targetDaysPerWeek: 7,
+    });
+    const toggles = await Promise.all(
+      Array.from({ length: 6 }, () => toggleHabitCompletion(user.id, habit.id, "UTC", "2026-12-21")),
+    );
+    expect(toggles.every((r) => r.habit !== null)).toBe(true);
+
+    // 4. Persistent DB-backed idempotency keys
+    await saveIdempotencyKeyResult("task:scale:k1", 201, { ok: true, id: "t1" });
+    const cached = await getIdempotencyKeyResult("task:scale:k1");
+    expect(cached).toEqual({ statusCode: 201, body: { ok: true, id: "t1" } });
+
+    // 5. SQL-pushed listTasks wildcard escaping + SQL-aggregated getProductivityInsights
+    const pctTasks = await listTasks(user.id, { search: "%" });
+    expect(pctTasks.map((t) => t.title)).toEqual(["100% Critical Launch Checklist"]);
+    const insights = await getProductivityInsights(user.id, "UTC");
+    expect(insights.byCategory["Work"]?.completed).toBe(1);
+    expect(insights.pendingTotal).toBe(1);
   });
 });

@@ -50,12 +50,16 @@ export default function AllTasksPage() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(50);
   const applyingTemplateRef = useRef(false);
 
   const tz = user?.profile.timezone || "UTC";
 
   useEffect(() => {
-    const tmr = setTimeout(() => setDebouncedSearch(search), 250);
+    const tmr = setTimeout(() => {
+      setDebouncedSearch(search);
+      setVisibleCount(50);
+    }, 250);
     return () => clearTimeout(tmr);
   }, [search]);
 
@@ -337,17 +341,29 @@ export default function AllTasksPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {tasks.map((t) => (
+            {tasks.slice(0, visibleCount).map((task) => (
               <TaskCard
-                key={t.id}
-                task={t}
-                onEdit={(task) => {
-                  setEditingTask(task);
+                key={task.id}
+                task={task}
+                onEdit={(item) => {
+                  setEditingTask(item);
                   setModalOpen(true);
                 }}
                 onMutated={loadTasks}
               />
             ))}
+            {tasks.length > visibleCount && (
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + 50)}
+                  className="inline-flex min-h-[42px] items-center rounded-xl border px-5 text-sm font-semibold"
+                  style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                >
+                  {t("common.showMore", { count: tasks.length - visibleCount })}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -28,7 +28,9 @@ export function getDb(): DatabaseSync {
   const db = new DatabaseSync(targetPath);
   if (targetPath !== ":memory:") {
     db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA synchronous = NORMAL;");
   }
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA foreign_keys = ON;");
   initSchema(db);
 
@@ -451,6 +453,13 @@ function initSchema(db: DatabaseSync): void {
       reset_at BIGINT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      key_id TEXT PRIMARY KEY,
+      status_code INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      expires_at BIGINT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS daily_plans (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -492,6 +501,9 @@ function initSchema(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_tasks_user_status_date ON tasks(user_id, status, scheduled_date);
+    CREATE INDEX IF NOT EXISTS idx_tasks_user_rule_date ON tasks(user_id, recurring_rule_id, scheduled_date);
+    CREATE INDEX IF NOT EXISTS idx_reminders_task_status_trigger ON reminders(task_id, status, trigger_at);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_kind_created ON notifications(user_id, kind, created_at);
     CREATE INDEX IF NOT EXISTS idx_gem_tx_user ON gem_transactions(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_gem_tx_user_type_created ON gem_transactions(user_id, tx_type, created_at);
     CREATE INDEX IF NOT EXISTS idx_activity_user ON digital_activity_sessions(user_id, created_at);
@@ -499,8 +511,10 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_habits_user ON habits(user_id, is_active);
     CREATE INDEX IF NOT EXISTS idx_habits_user_active ON habits(user_id, is_active, created_at);
     CREATE INDEX IF NOT EXISTS idx_habit_logs_user_date ON habit_logs(user_id, completed_date);
+    CREATE INDEX IF NOT EXISTS idx_habit_logs_habit_date ON habit_logs(habit_id, completed_date);
     CREATE INDEX IF NOT EXISTS idx_weekly_reports_user ON weekly_reports_log(user_id, week_key);
     CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+    CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_at);
     CREATE INDEX IF NOT EXISTS idx_daily_plans_user_date ON daily_plans(user_id, plan_date);
     CREATE INDEX IF NOT EXISTS idx_alarms_user_next ON alarms(user_id, is_enabled, next_trigger_at);
     CREATE INDEX IF NOT EXISTS idx_alarms_due ON alarms(is_enabled, next_trigger_at);
