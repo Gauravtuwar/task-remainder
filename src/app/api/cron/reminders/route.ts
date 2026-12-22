@@ -42,8 +42,10 @@ export async function POST(request: Request) {
 
   const startedAt = performance.now();
   try {
-    const result = await processDueReminders();
-    const weeklyReportsProcessed = await processDueWeeklyReports();
+    const [result, weeklyReportsProcessed] = await Promise.all([
+      processDueReminders(),
+      processDueWeeklyReports(),
+    ]);
     logOperationalEvent({
       category: "cron_job",
       level: "info",

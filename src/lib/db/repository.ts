@@ -1262,6 +1262,25 @@ export async function listTasks(
   return mapped;
 }
 
+export async function getTaskStatusesByIds(
+  userId: string,
+  taskIds: string[],
+): Promise<Map<string, TaskStatus>> {
+  const uniqueIds = Array.from(new Set(taskIds.filter(Boolean)));
+  const out = new Map<string, TaskStatus>();
+  if (uniqueIds.length === 0) return out;
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const rows = await dbAll<{ id: string; status: string }>(
+    `SELECT id, status FROM tasks WHERE user_id = ? AND id IN (${placeholders})`,
+    userId,
+    ...uniqueIds,
+  );
+  for (const r of rows) {
+    out.set(String(r.id), r.status as TaskStatus);
+  }
+  return out;
+}
+
 export async function getTaskById(userId: string, taskId: string): Promise<TaskRecord | null> {
   const row = await dbGet<Record<string, unknown>>(
     `SELECT t.*,
@@ -2686,11 +2705,13 @@ export async function removePushSubscription(
 }
 
 export async function exportUserData(userId: string) {
-  const user = await getAuthenticatedUserById(userId);
-  const tasks = await listTasks(userId);
-  const routines = await listRoutines(userId);
-  const notes = await listNotes(userId);
-  const notifications = await listNotifications(userId, 200);
+  const [user, tasks, routines, notes, notifications] = await Promise.all([
+    getAuthenticatedUserById(userId),
+    listTasks(userId),
+    listRoutines(userId),
+    listNotes(userId),
+    listNotifications(userId, 200),
+  ]);
   return { user, tasks, routines, notes, notifications };
 }
 

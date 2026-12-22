@@ -6,13 +6,14 @@ import {
   generateIntelligentDailyPlan,
   timeToMinutes,
 } from "../planner";
-import { listTasks, updateTaskById } from "./repository";
+import { getTaskStatusesByIds, listTasks, updateTaskById } from "./repository";
 import type {
   DailyPlanConflict,
   DailyPlanPostponeSuggestion,
   DailyPlanRecord,
   DailyPlanRecommendations,
   DailyPlanScheduleItem,
+  TaskRecord,
 } from "@/types/seasona";
 
 interface StoredPlanPayload {
@@ -29,13 +30,18 @@ function nowIso(): string {
 async function hydratePlanRow(
   userId: string,
   row: Record<string, unknown>,
-  timezone: string,
 ): Promise<DailyPlanRecord> {
   const parsed = JSON.parse(String(row.plan_json || "{}")) as Partial<StoredPlanPayload>;
-  const tasks = await listTasks(userId, { timezone });
-  const tasksById = new Map(tasks.map((t) => [t.id, t]));
-
   const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const taskIds = rawItems
+    .filter((i) => i.kind === "task" && i.taskId)
+    .map((i) => String(i.taskId));
+  const statusMap = await getTaskStatusesByIds(userId, taskIds);
+  const tasksById = new Map<string, TaskRecord>();
+  for (const [id, status] of statusMap.entries()) {
+    tasksById.set(id, { status } as TaskRecord);
+  }
+
   const { items, progress } = computePlanProgress(rawItems, tasksById);
 
   return {
@@ -72,15 +78,16 @@ async function hydratePlanRow(
 export async function getSavedDailyPlan(
   userId: string,
   planDate: string,
-  timezone = "UTC",
+  _timezone = "UTC",
 ): Promise<DailyPlanRecord | null> {
+  void _timezone;
   const row = await dbGet<Record<string, unknown>>(
     "SELECT * FROM daily_plans WHERE user_id = ? AND plan_date = ?",
     userId,
     planDate,
   );
   if (!row) return null;
-  return hydratePlanRow(userId, row, timezone);
+  return hydratePlanRow(userId, row);
 }
 
 export async function generateAndSaveDailyPlan(
@@ -98,7 +105,7 @@ export async function generateAndSaveDailyPlan(
   const now = options.now ?? new Date();
   const planDate = options.planDate || getTodayDateString(tz, now);
 
-  const tasks = await listTasks(userId, { timezone: tz });
+  const tasks = await listTasks(userId, { filter: "pending", timezone: tz });
   const generated = await generateIntelligentDailyPlan({
     planDate,
     timezone: tz,
@@ -297,27 +304,43 @@ export async function applyAcceptedDailyPlan(
   const updatedTaskIds: string[] = [];
   const postponedTaskIds: string[] = [];
 
-  // Apply ONLY user-accepted task items; never delete tasks or mutate priority/difficulty
-  for (const item of merged.items) {
-    if (item.kind !== "task" || !item.taskId || !item.accepted) continue;
-    const updated = await updateTaskById(userId, item.taskId, {
-      scheduledDate: planDate,
-      startTime: item.plannedStartTime,
-      endTime: item.plannedEndTime,
-      editScope: "this_only",
-    });
-    if (updated) updatedTaskIds.push(updated.id);
+  // Apply ONLY user-accepted task items in bounded batches; never delete tasks or mutate priority/difficulty
+  const acceptedItems = merged.items.filter(
+    (item) => item.kind === "task" && Boolean(item.taskId) && item.accepted,
+  );
+  for (let i = 0; i < acceptedItems.length; i += 4) {
+    const chunk = acceptedItems.slice(i, i + 4);
+    const results = await Promise.all(
+      chunk.map((item) =>
+        updateTaskById(userId, item.taskId!, {
+          scheduledDate: planDate,
+          startTime: item.plannedStartTime,
+          endTime: item.plannedEndTime,
+          editScope: "this_only",
+        }),
+      ),
+    );
+    for (const updated of results) {
+      if (updated) updatedTaskIds.push(updated.id);
+    }
   }
 
-  for (const suggestion of merged.postponeSuggestions) {
-    if (!suggestion.accepted) continue;
-    const updated = await updateTaskById(userId, suggestion.taskId, {
-      scheduledDate: suggestion.recommendedDate,
-      startTime: null,
-      endTime: null,
-      editScope: "this_only",
-    });
-    if (updated) postponedTaskIds.push(updated.id);
+  const acceptedPostpones = merged.postponeSuggestions.filter((s) => s.accepted);
+  for (let i = 0; i < acceptedPostpones.length; i += 4) {
+    const chunk = acceptedPostpones.slice(i, i + 4);
+    const results = await Promise.all(
+      chunk.map((suggestion) =>
+        updateTaskById(userId, suggestion.taskId, {
+          scheduledDate: suggestion.recommendedDate,
+          startTime: null,
+          endTime: null,
+          editScope: "this_only",
+        }),
+      ),
+    );
+    for (const updated of results) {
+      if (updated) postponedTaskIds.push(updated.id);
+    }
   }
 
   const ts = nowIso();

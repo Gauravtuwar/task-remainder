@@ -518,14 +518,11 @@ export default function DashboardPage() {
               </p>
             </div>
             <div className="mt-3 space-y-2.5">
-              {overdueTasks.slice(0, 4).map((t) => (
+              {overdueTasks.slice(0, 4).map((task) => (
                 <TaskCard
-                  key={t.id}
-                  task={t}
-                  onEdit={(task) => {
-                    setEditingTask(task);
-                    setModalOpen(true);
-                  }}
+                  key={task.id}
+                  task={task}
+                  onEdit={handleEditTask}
                   onMutated={loadTasks}
                 />
               ))}

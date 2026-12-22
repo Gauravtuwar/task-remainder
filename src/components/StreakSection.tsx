@@ -194,7 +194,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
     return (
       <section
         aria-hidden="true"
-        className="min-h-[118px] animate-pulse rounded-2xl border p-5"
+        className="min-h-[126px] animate-pulse rounded-2xl border p-5"
         style={{
           backgroundColor: "var(--bg-surface-soft)",
           borderColor: "var(--border-subtle)",

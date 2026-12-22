@@ -227,7 +227,12 @@ export async function processAssistantCommand(params: {
     };
   }
 
-  const allTasks = await listTasks(userId, { timezone });
+  const [allTasks, streak, gems, habits] = await Promise.all([
+    listTasks(userId, { timezone }),
+    evaluateUserStreak(userId, timezone),
+    getUserGems(userId),
+    listHabitsWithStats(userId, timezone),
+  ]);
   const pendingToday = allTasks.filter(
     (t) => t.scheduledDate === today && t.status === "pending",
   );
@@ -237,9 +242,6 @@ export async function processAssistantCommand(params: {
   const overdueTasks = allTasks.filter((t) =>
     isTaskOverdue(t.scheduledDate, t.startTime, t.status, timezone),
   );
-  const streak = await evaluateUserStreak(userId, timezone);
-  const gems = await getUserGems(userId);
-  const habits = await listHabitsWithStats(userId, timezone);
 
   // 2. Gems balance check
   if (/\b(gems?|balance|points|freeze)\b/.test(lower)) {

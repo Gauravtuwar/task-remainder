@@ -58,6 +58,7 @@ import {
   deleteRoutine,
   deleteUserAccount,
   evaluateUserStreak,
+  exportUserData,
   findOrCreateGoogleUser,
   findUserById,
   getAuthenticatedUserById,
@@ -65,6 +66,7 @@ import {
   getProductivityInsights,
   getSessionUserByToken,
   getTaskById,
+  getTaskStatusesByIds,
   inspectSessionByToken,
   listNotifications,
   listNotes,
@@ -2534,5 +2536,36 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     const insights = await getProductivityInsights(user.id, "UTC");
     expect(insights.byCategory["Work"]?.completed).toBe(1);
     expect(insights.pendingTotal).toBe(1);
+
+    // 6. Selective planner hydration (getTaskStatusesByIds) & parallel exportUserData
+    const { generateAndSaveDailyPlan, getSavedDailyPlan, applyAcceptedDailyPlan } = await import(
+      "../src/lib/db/planner-repo"
+    );
+    const [planTask] = await createTaskWithRecurrence(user.id, {
+      title: "Planner Focus Block",
+      scheduledDate: "2026-12-22",
+      priority: "high",
+      categoryName: "Work",
+      difficulty: "medium",
+    });
+    const statusMap = await getTaskStatusesByIds(user.id, [task.id, planTask.id]);
+    expect(statusMap.get(task.id)).toBe("completed");
+    expect(statusMap.get(planTask.id)).toBe("pending");
+
+    const draft = await generateAndSaveDailyPlan(user.id, {
+      planDate: "2026-12-22",
+      timezone: "UTC",
+      availableStartTime: "09:00",
+      availableEndTime: "18:00",
+    });
+    expect(draft.items.some((i) => i.taskId === planTask.id)).toBe(true);
+    await applyAcceptedDailyPlan(user.id, "2026-12-22", "UTC");
+    await updateTaskById(user.id, planTask.id, { status: "completed", confirmCompletion: true });
+    const reloadedPlan = await getSavedDailyPlan(user.id, "2026-12-22", "UTC");
+    expect(reloadedPlan?.progress.completedPlannedCount).toBeGreaterThanOrEqual(1);
+
+    const exported = await exportUserData(user.id);
+    expect(exported.user?.id).toBe(user.id);
+    expect(exported.tasks.length).toBeGreaterThanOrEqual(3);
   });
 });

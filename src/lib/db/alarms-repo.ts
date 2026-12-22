@@ -512,7 +512,12 @@ export async function processDueAlarms(
       ts,
     );
 
-    const updatedAlarm = (await getAlarmById(alarm.userId, alarm.id))!;
+    const updatedAlarm: AlarmRecord = {
+      ...alarm,
+      lastFiredOccurrenceKey: occKey,
+      activeState: "ringing",
+      updatedAt: ts,
+    };
     triggered.push({
       userId: alarm.userId,
       alarm: updatedAlarm,

@@ -1690,28 +1690,36 @@ export async function processDueWeeklyReports(now = new Date()): Promise<number>
      WHERE pr.weekly_report_enabled = TRUE`,
   );
 
-  let sentCount = 0;
-  for (const row of rows) {
+  const dayMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  const dueRows = rows.filter((row) => {
     const rawTz = row.timezone || "UTC";
     const tz = isValidTimeZone(rawTz) ? rawTz : "UTC";
     const weekdayName = new Intl.DateTimeFormat("en-US", {
       weekday: "short",
       timeZone: tz,
     }).format(now);
-    const dayMap: Record<string, number> = {
-      Sun: 0,
-      Mon: 1,
-      Tue: 2,
-      Wed: 3,
-      Thu: 4,
-      Fri: 5,
-      Sat: 6,
-    };
     const currentDay = dayMap[weekdayName] ?? 0;
-    if (currentDay !== Number(row.weekly_report_day ?? 0)) continue;
-    const res = await dispatchWeeklyReportForUser(row.id, { now });
-    if (res.status === "sent" || res.status === "local_preview") {
-      sentCount += 1;
+    return currentDay === Number(row.weekly_report_day ?? 0);
+  });
+
+  let sentCount = 0;
+  for (let i = 0; i < dueRows.length; i += 5) {
+    const batch = dueRows.slice(i, i + 5);
+    const results = await Promise.all(
+      batch.map((row) => dispatchWeeklyReportForUser(row.id, { now })),
+    );
+    for (const res of results) {
+      if (res.status === "sent" || res.status === "local_preview") {
+        sentCount += 1;
+      }
     }
   }
   return sentCount;
