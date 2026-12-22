@@ -10,6 +10,7 @@ import "@fontsource/dm-sans/500.css";
 import "@fontsource/dm-sans/700.css";
 import "./globals.css";
 import { SeasonaProvider } from "@/components/SeasonaProvider";
+import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { getCurrentUserWithStatus } from "@/lib/auth";
 import { getServerCapabilities } from "@/lib/capabilities";
 import { detectSeasonForDate } from "@/lib/seasons";
@@ -97,6 +98,8 @@ export default async function RootLayout({
       ? user.preferences.language
       : "en";
 
+  const currentYear = new Date().getFullYear();
+
   return (
     <html
       lang={initialLang}
@@ -123,6 +126,7 @@ export default async function RootLayout({
           initialSessionExpired={authStatus.expired}
         >
           {children}
+          <DeveloperCredit initialYear={currentYear} />
         </SeasonaProvider>
       </body>
     </html>

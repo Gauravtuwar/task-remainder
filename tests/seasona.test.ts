@@ -2500,6 +2500,7 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
       priority: "medium",
       categoryName: "Personal",
     });
+    await new Promise((r) => setTimeout(r, 10));
     const editedOnDeviceA = await updateTaskById(user.id, syncTask.id, {
       title: "Device A Edited Title",
       expectedUpdatedAt: syncTask.updatedAt,
@@ -2567,5 +2568,24 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     const exported = await exportUserData(user.id);
     expect(exported.user?.id).toBe(user.id);
     expect(exported.tasks.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("formats and wires the developer credit once across shared root layouts with dynamic year", async () => {
+    const { formatDeveloperCredit } = await import("../src/components/DeveloperCredit");
+    const currentYear = new Date().getFullYear();
+    expect(formatDeveloperCredit()).toBe(`Developed by Gaurav Tuwar © ${currentYear}`);
+    expect(formatDeveloperCredit(2030)).toBe("Developed by Gaurav Tuwar © 2030");
+
+    const rootLayoutSource = fs.readFileSync(
+      path.join(process.cwd(), "src/app/layout.tsx"),
+      "utf8",
+    );
+    expect(rootLayoutSource.match(/<DeveloperCredit\b/g)?.length).toBe(1);
+
+    const globalErrorSource = fs.readFileSync(
+      path.join(process.cwd(), "src/app/global-error.tsx"),
+      "utf8",
+    );
+    expect(globalErrorSource.match(/Developed by Gaurav Tuwar ©/g)?.length).toBe(1);
   });
 });

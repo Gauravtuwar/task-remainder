@@ -20,14 +20,16 @@ export default function GlobalErrorBoundary({
           margin: 0,
           minHeight: "100vh",
           display: "flex",
+          flexDirection: "column",
           alignItems: "center",
-          justifyContent: "center",
+          justifyContent: "space-between",
           backgroundColor: "#f4f6fb",
           color: "#111827",
           fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
           padding: "24px",
         }}
       >
+        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", width: "100%" }}>
         <div
           role="alert"
           style={{
@@ -65,6 +67,22 @@ export default function GlobalErrorBoundary({
               Reload TASKER
             </button>
           </div>
+        </div>
+        </div>
+        <div
+          data-developer-credit="true"
+          style={{
+            width: "100%",
+            textAlign: "center",
+            fontSize: "11px",
+            lineHeight: 1.5,
+            color: "#566380",
+            paddingTop: "16px",
+          }}
+        >
+          <p style={{ margin: 0 }} suppressHydrationWarning>
+            Developed by Gaurav Tuwar © {new Date().getFullYear()}
+          </p>
         </div>
       </body>
     </html>

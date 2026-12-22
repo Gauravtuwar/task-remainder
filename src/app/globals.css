@@ -346,3 +346,14 @@ textarea:user-invalid {
 [data-easy-mode="true"] select {
   min-height: 48px;
 }
+
+/* Clear fixed mobile quick-nav bar on authenticated AppShell pages */
+body:has(nav[aria-label="Quick mobile navigation"]) .developer-credit-bar {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  body:has(nav[aria-label="Quick mobile navigation"]) .developer-credit-bar {
+    padding-bottom: 0.75rem;
+  }
+}

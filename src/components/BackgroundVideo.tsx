@@ -102,7 +102,7 @@ export function BackgroundVideo({
           className={
             isAuthOrLanding
               ? "relative z-20 order-last mx-auto flex flex-wrap items-center justify-center gap-1.5 px-4 pb-6 sm:fixed sm:bottom-4 sm:left-4 sm:z-40 sm:m-0 sm:p-0"
-              : "relative z-10 order-last mx-auto flex flex-wrap items-center justify-center gap-1.5 px-4 pb-24 lg:fixed lg:bottom-4 lg:left-4 lg:z-40 lg:m-0 lg:p-0"
+              : "relative z-10 order-last mx-auto flex flex-wrap items-center justify-center gap-1.5 px-4 pb-4 lg:fixed lg:bottom-4 lg:left-4 lg:z-40 lg:m-0 lg:p-0"
           }
         >
           {!hidden && (
