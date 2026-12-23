@@ -174,6 +174,39 @@ export async function ensurePgSchema(): Promise<Pool> {
 }
 
 async function initPgSchema(pool: Pool): Promise<void> {
+  try {
+    const preflight = await pool.query<{ ready: boolean }>(`
+      SELECT (
+        to_regclass('alarms') IS NOT NULL
+        AND to_regclass('daily_plans') IS NOT NULL
+        AND to_regclass('rate_limits') IS NOT NULL
+        AND to_regclass('idempotency_keys') IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = current_schema()
+            AND table_name = 'sessions'
+            AND column_name = 'last_activity_at'
+        )
+        AND EXISTS (
+          SELECT 1 FROM pg_indexes
+          WHERE schemaname = current_schema()
+            AND indexname = 'idx_alarms_snooze'
+        )
+        AND EXISTS (
+          SELECT 1 FROM pg_policies
+          WHERE schemaname = current_schema()
+            AND tablename = 'alarms'
+            AND policyname = 'alarms_owner_isolation'
+        )
+      ) AS ready
+    `);
+    if (preflight.rows[0]?.ready) {
+      return;
+    }
+  } catch {
+    // Fall through to full schema initialization if preflight metadata query fails
+  }
+
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
