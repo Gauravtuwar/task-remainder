@@ -610,6 +610,11 @@ export default function SettingsPage() {
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 {t("settings.webPushDesc")}
               </p>
+              {!capabilities.webPushConfigured && (
+                <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {t("settings.pushNoVapid")}
+                </p>
+              )}
             </div>
             <button
               type="button"

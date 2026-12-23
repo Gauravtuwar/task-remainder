@@ -12,22 +12,54 @@ import { formatLocalizedNumber } from "@/lib/i18n";
 import { playStreakCelebrationSound } from "@/lib/sound";
 import { useSeasona } from "./SeasonaProvider";
 
-export function StreakSection({ refreshKey }: { refreshKey: number }) {
+export interface InitialStreakPayload {
+  streak: UserStreakRecord;
+  gems?: UserGemsRecord;
+  gemTransactions?: GemTransactionRecord[];
+  streakFreezeCost?: number;
+  razorpayConfigured: boolean;
+  localUnfreezeAllowed?: boolean;
+}
+
+export function StreakSection({
+  refreshKey,
+  initialData,
+}: {
+  refreshKey: number;
+  initialData?: InitialStreakPayload | null;
+}) {
   const { user, showToast, language, t } = useSeasona();
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
-  const [streak, setStreak] = useState<UserStreakRecord | null>(null);
-  const [gems, setGems] = useState<UserGemsRecord | null>(null);
-  const [gemTransactions, setGemTransactions] = useState<GemTransactionRecord[]>([]);
-  const [streakFreezeCost, setStreakFreezeCost] = useState(10);
-  const [razorpayConfigured, setRazorpayConfigured] = useState(false);
-  const [localUnfreezeAllowed, setLocalUnfreezeAllowed] = useState(false);
+  const [streak, setStreak] = useState<UserStreakRecord | null>(
+    () => initialData?.streak ?? null,
+  );
+  const [gems, setGems] = useState<UserGemsRecord | null>(
+    () => initialData?.gems ?? null,
+  );
+  const [gemTransactions, setGemTransactions] = useState<GemTransactionRecord[]>(
+    () => initialData?.gemTransactions ?? [],
+  );
+  const [streakFreezeCost, setStreakFreezeCost] = useState(
+    () => initialData?.streakFreezeCost ?? 10,
+  );
+  const [razorpayConfigured, setRazorpayConfigured] = useState(
+    () => Boolean(initialData?.razorpayConfigured),
+  );
+  const [localUnfreezeAllowed, setLocalUnfreezeAllowed] = useState(
+    () => Boolean(initialData?.localUnfreezeAllowed),
+  );
   const [busy, setBusy] = useState(false);
   const [celebrationLabel, setCelebrationLabel] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const gemsDialogRef = useRef<HTMLDialogElement | null>(null);
-  const prevDoneRef = useRef<boolean | null>(null);
-  const prevStreakRef = useRef<number | null>(null);
+  const prevDoneRef = useRef<boolean | null>(
+    initialData ? initialData.streak.completedTodayCount >= 1 : null,
+  );
+  const prevStreakRef = useRef<number | null>(
+    initialData ? initialData.streak.currentStreak : null,
+  );
   const celebrateTimerRef = useRef<number | null>(null);
+  const skippedInitialFetchRef = useRef<boolean>(Boolean(initialData));
 
   const triggerStreakCelebration = useCallback(
     (label: string) => {
@@ -100,6 +132,10 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
   }, [tz, triggerStreakCelebration, language, t]);
 
   useEffect(() => {
+    if (skippedInitialFetchRef.current && refreshKey === 0) {
+      skippedInitialFetchRef.current = false;
+      return;
+    }
     const t = setTimeout(() => {
       void loadStreak();
     }, 0);
@@ -194,7 +230,7 @@ export function StreakSection({ refreshKey }: { refreshKey: number }) {
     return (
       <section
         aria-hidden="true"
-        className="min-h-[126px] animate-pulse rounded-2xl border p-5"
+        className="min-h-[148px] animate-pulse rounded-2xl border p-5"
         style={{
           backgroundColor: "var(--bg-surface-soft)",
           borderColor: "var(--border-subtle)",

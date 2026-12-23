@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import type { AuthenticatedSessionUser } from "@/types/seasona";
 import {
@@ -88,13 +89,20 @@ export interface CurrentUserStatus {
   sessionId?: string;
 }
 
+const inspectPassiveSessionCached = cache(async (token: string) => {
+  return inspectSessionByToken(token, { touchActivity: false });
+});
+
 export async function getCurrentUserWithStatus(
   options?: { touchActivity?: boolean },
 ): Promise<CurrentUserStatus> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
-    const inspected = await inspectSessionByToken(token, options);
+    const inspected =
+      options?.touchActivity === false
+        ? await inspectPassiveSessionCached(token)
+        : await inspectSessionByToken(token, options);
     return {
       user: inspected.user,
       expired: inspected.expired,

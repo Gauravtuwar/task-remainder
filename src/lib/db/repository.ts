@@ -628,44 +628,61 @@ export async function inspectSessionByToken(
 }> {
   const nowMs = options?.now ? options.now.getTime() : Date.now();
   const tokenHash = hashToken(rawToken);
-  const sessionRow = await dbGet<{
-    id: string;
-    user_id: string;
-    created_at: string;
-    expires_at: string;
-    last_activity_at: string | null;
-  }>(
-    "SELECT id, user_id, created_at, expires_at, last_activity_at FROM sessions WHERE token_hash = ?",
+  const row = await dbGet<Record<string, unknown>>(
+    `SELECT
+       s.id AS s_id,
+       s.user_id AS s_user_id,
+       s.created_at AS s_created_at,
+       s.expires_at AS s_expires_at,
+       s.last_activity_at AS s_last_activity_at,
+       ${JOINED_AUTH_USER_COLUMNS}
+     FROM sessions s
+     INNER JOIN users u ON u.id = s.user_id
+     LEFT JOIN profiles p ON p.user_id = u.id
+     LEFT JOIN user_preferences up ON up.user_id = u.id
+     WHERE s.token_hash = ?`,
     tokenHash,
   );
-  if (!sessionRow) {
+  if (!row) {
     return { user: null, expired: false, expiredReason: null };
   }
 
-  const expiredReason = computeSessionExpiryReason(sessionRow, nowMs);
+  const sessionId = String(row.s_id);
+  const sessionUserId = String(row.s_user_id);
+  const expiredReason = computeSessionExpiryReason(
+    {
+      created_at: String(row.s_created_at),
+      expires_at: String(row.s_expires_at),
+      last_activity_at: row.s_last_activity_at ? String(row.s_last_activity_at) : null,
+    },
+    nowMs,
+  );
   if (expiredReason) {
-    await dbRun("DELETE FROM sessions WHERE id = ?", sessionRow.id);
+    await dbRun("DELETE FROM sessions WHERE id = ?", sessionId);
     return { user: null, expired: true, expiredReason };
   }
 
-  const lastActivityMs = sessionRow.last_activity_at
-    ? Date.parse(sessionRow.last_activity_at)
+  const lastActivityMs = row.s_last_activity_at
+    ? Date.parse(String(row.s_last_activity_at))
     : Number.NaN;
   const shouldTouchActivity =
     Boolean(options?.touchActivity) &&
     (!Number.isFinite(lastActivityMs) || Math.abs(nowMs - lastActivityMs) >= 5 * 60_000);
 
-  const [, user] = await Promise.all([
+  const needsDefaults = !row.p_id || !row.up_id;
+  const [, hydratedUser] = await Promise.all([
     shouldTouchActivity
       ? dbRun(
           "UPDATE sessions SET last_activity_at = ? WHERE id = ?",
           new Date(nowMs).toISOString(),
-          sessionRow.id,
+          sessionId,
         )
       : Promise.resolve(undefined),
-    getAuthenticatedUserById(sessionRow.user_id),
+    needsDefaults
+      ? getAuthenticatedUserById(sessionUserId)
+      : Promise.resolve(mapJoinedAuthenticatedUserRow(row)),
   ]);
-  return { user, expired: false, expiredReason: null, sessionId: sessionRow.id };
+  return { user: hydratedUser, expired: false, expiredReason: null, sessionId };
 }
 
 export async function getSessionUserByToken(
@@ -736,11 +753,7 @@ export async function revokeUserSessionById(userId: string, sessionId: string): 
   return res.changes > 0;
 }
 
-async function queryJoinedAuthenticatedUser(
-  userId: string,
-): Promise<AuthenticatedSessionUser | null> {
-  const row = await dbGet<Record<string, unknown>>(
-    `SELECT
+const JOINED_AUTH_USER_COLUMNS = `
        u.id AS u_id,
        u.email AS u_email,
        u.email_verified AS u_email_verified,
@@ -782,14 +795,9 @@ async function queryJoinedAuthenticatedUser(
        up.language AS up_language,
        up.created_at AS up_created_at,
        up.updated_at AS up_updated_at
-     FROM users u
-     INNER JOIN profiles p ON p.user_id = u.id
-     INNER JOIN user_preferences up ON up.user_id = u.id
-     WHERE u.id = ?`,
-    userId,
-  );
-  if (!row) return null;
+`;
 
+function mapJoinedAuthenticatedUserRow(row: Record<string, unknown>): AuthenticatedSessionUser {
   return {
     id: String(row.u_id),
     email: String(row.u_email),
@@ -837,6 +845,22 @@ async function queryJoinedAuthenticatedUser(
       updated_at: row.up_updated_at,
     }),
   };
+}
+
+async function queryJoinedAuthenticatedUser(
+  userId: string,
+): Promise<AuthenticatedSessionUser | null> {
+  const row = await dbGet<Record<string, unknown>>(
+    `SELECT
+       ${JOINED_AUTH_USER_COLUMNS}
+     FROM users u
+     INNER JOIN profiles p ON p.user_id = u.id
+     INNER JOIN user_preferences up ON up.user_id = u.id
+     WHERE u.id = ?`,
+    userId,
+  );
+  if (!row) return null;
+  return mapJoinedAuthenticatedUserRow(row);
 }
 
 export async function getAuthenticatedUserById(

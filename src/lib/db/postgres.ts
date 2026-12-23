@@ -130,7 +130,9 @@ export function getPgPool(): Pool {
 
   const poolConfig = {
     max: process.env.VERCEL ? 5 : 15,
-    idleTimeoutMillis: 15_000,
+    idleTimeoutMillis: 30_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     connectionTimeoutMillis: 10_000,
     statement_timeout: 15_000,
     allowExitOnIdle: Boolean(process.env.VERCEL),
@@ -182,21 +184,10 @@ async function initPgSchema(pool: Pool): Promise<void> {
         AND to_regclass('rate_limits') IS NOT NULL
         AND to_regclass('idempotency_keys') IS NOT NULL
         AND EXISTS (
-          SELECT 1 FROM information_schema.columns
-          WHERE table_schema = current_schema()
-            AND table_name = 'sessions'
-            AND column_name = 'last_activity_at'
-        )
-        AND EXISTS (
-          SELECT 1 FROM pg_indexes
-          WHERE schemaname = current_schema()
-            AND indexname = 'idx_alarms_snooze'
-        )
-        AND EXISTS (
-          SELECT 1 FROM pg_policies
-          WHERE schemaname = current_schema()
-            AND tablename = 'alarms'
-            AND policyname = 'alarms_owner_isolation'
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('sessions')
+            AND attname = 'last_activity_at'
+            AND NOT attisdropped
         )
       ) AS ready
     `);

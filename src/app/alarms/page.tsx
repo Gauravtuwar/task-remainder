@@ -689,7 +689,16 @@ function AlarmsPageInner() {
                   </button>
 
                   <label
-                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold"
+                    title={
+                      capabilities.storageMode === "unconfigured"
+                        ? "Custom audio upload requires Supabase Storage configuration in production."
+                        : undefined
+                    }
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold ${
+                      capabilities.storageMode === "unconfigured"
+                        ? "cursor-not-allowed opacity-60"
+                        : "cursor-pointer"
+                    }`}
                     style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface-soft)" }}
                   >
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
@@ -697,7 +706,7 @@ function AlarmsPageInner() {
                     <input
                       type="file"
                       accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*"
-                      disabled={uploadingAudio}
+                      disabled={uploadingAudio || capabilities.storageMode === "unconfigured"}
                       onChange={handleUploadCustomRingtone}
                       className="sr-only"
                     />
@@ -711,6 +720,11 @@ function AlarmsPageInner() {
                 <p className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                   {t("alarms.ringtoneHelper")}
                 </p>
+                {capabilities.storageMode === "unconfigured" && (
+                  <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    Custom audio upload is unavailable until Supabase Storage is configured; built-in ringtones remain active.
+                  </p>
+                )}
               </div>
 
               {/* Vibration Option */}

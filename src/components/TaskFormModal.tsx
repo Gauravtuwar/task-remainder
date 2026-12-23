@@ -73,7 +73,8 @@ function TaskFormModalInner({
   onSaved: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const { user, showToast, language, locale, t } = useSeasona();
+  const { user, capabilities, showToast, language, locale, t } = useSeasona();
+  const storageUnconfigured = capabilities.storageMode === "unconfigured";
   const tz = resolveDeviceTimeZone(user?.profile.timezone);
   const today = defaultDate || getTodayDateString(tz);
   const draftStorageKey = `tasker:task-draft:${user?.id || "anon"}:${initialTask?.id || "new"}`;
@@ -857,7 +858,14 @@ function TaskFormModalInner({
             <div>
               <label
                 htmlFor="task-attachment"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold"
+                title={
+                  storageUnconfigured
+                    ? "Cloud attachment storage requires Supabase Storage configuration in production."
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                  storageUnconfigured ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                }`}
                 style={{ borderColor: "var(--border-subtle)" }}
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
@@ -866,10 +874,16 @@ function TaskFormModalInner({
               <input
                 id="task-attachment"
                 type="file"
+                disabled={storageUnconfigured || uploading}
                 accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md"
                 onChange={handleFileUpload}
                 className="visually-hidden"
               />
+              {storageUnconfigured && (
+                <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Cloud attachment storage requires Supabase Storage env configuration.
+                </p>
+              )}
             </div>
           </div>
         </div>

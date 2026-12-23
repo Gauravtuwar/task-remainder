@@ -72,30 +72,42 @@ export function AiDailyPlannerPanel({
   timezone,
   taskSignature,
   onPlanApplied,
+  initialPlan,
+  initialPlanLoaded,
 }: {
   planDate: string;
   timezone: string;
   taskSignature: string;
   onPlanApplied: () => Promise<void> | void;
+  initialPlan?: DailyPlanRecord | null;
+  initialPlanLoaded?: boolean;
 }) {
   const { showToast, language, locale, t } = useSeasona();
 
-  const [plan, setPlan] = useState<DailyPlanRecord | null>(null);
-  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [plan, setPlan] = useState<DailyPlanRecord | null>(() =>
+    initialPlanLoaded ? (initialPlan ?? null) : null,
+  );
+  const [loadingInitial, setLoadingInitial] = useState(() => !initialPlanLoaded);
   const [generating, setGenerating] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [applying, setApplying] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [availStart, setAvailStart] = useState("09:00");
-  const [availEnd, setAvailEnd] = useState("21:00");
+  const [availStart, setAvailStart] = useState(() =>
+    initialPlan?.availableStartTime || "09:00",
+  );
+  const [availEnd, setAvailEnd] = useState(() =>
+    initialPlan?.availableEndTime || "21:00",
+  );
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editStartTime, setEditStartTime] = useState("09:00");
   const [editEndTime, setEditEndTime] = useState("09:30");
 
   const inFlightGenRef = useRef(false);
-  const loadedForKeyRef = useRef<string | null>(null);
+  const loadedForKeyRef = useRef<string | null>(
+    initialPlanLoaded ? `${planDate}|${timezone}` : null,
+  );
   const lastSigRef = useRef<string>(taskSignature);
 
   const loadSavedPlan = useCallback(async () => {
