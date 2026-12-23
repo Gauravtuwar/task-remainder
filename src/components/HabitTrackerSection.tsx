@@ -49,6 +49,11 @@ export function HabitTrackerSection() {
 
   useEffect(() => {
     void loadHabits();
+    const onReconnect = () => {
+      void loadHabits();
+    };
+    window.addEventListener("tasker:reconnected", onReconnect);
+    return () => window.removeEventListener("tasker:reconnected", onReconnect);
   }, [loadHabits]);
 
   const handleAdd = async (e: React.FormEvent) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlarmClock,
@@ -49,6 +49,40 @@ export function FullScreenAlarmModal({
   const [audioErrorMessage, setAudioErrorMessage] = useState<string | null>(null);
   const [vibratingActive, setVibratingActive] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = modalRef.current;
+    if (!container) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    container.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const focusable = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    container.addEventListener("keydown", handleKeyDown);
+    return () => {
+      container.removeEventListener("keydown", handleKeyDown);
+      prevFocused?.focus?.();
+    };
+  }, []);
 
   // Live clock tick
   useEffect(() => {
@@ -199,6 +233,8 @@ export function FullScreenAlarmModal({
 
   return (
     <div
+      ref={modalRef}
+      tabIndex={-1}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="fullscreen-alarm-title"

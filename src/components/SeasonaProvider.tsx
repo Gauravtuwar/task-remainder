@@ -159,9 +159,19 @@ export function SeasonaProvider({
   const lastAlarmsSyncAtRef = useRef<number>(0);
   const alarmsLoadedRef = useRef<boolean>(false);
   const ringingRef = useRef(ringingAlarm);
+  const tabIdRef = useRef<string>("");
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
     ringingRef.current = ringingAlarm;
   }, [ringingAlarm]);
+
+  const broadcastSyncEvent = useCallback((payload: Record<string, unknown>) => {
+    try {
+      syncChannelRef.current?.postMessage(payload);
+    } catch {
+      // ignore unavailable BroadcastChannel
+    }
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -437,9 +447,10 @@ export function SeasonaProvider({
       if (res.ok) {
         const data = (await res.json()) as { preferences: UserPreferencesRecord };
         setUser((prev) => (prev ? { ...prev, preferences: data.preferences } : prev));
+        broadcastSyncEvent({ type: "PREFS_UPDATED", preferences: data.preferences });
       }
     },
-    [user],
+    [user, broadcastSyncEvent],
   );
 
   const setLanguage = useCallback(
@@ -485,6 +496,15 @@ export function SeasonaProvider({
     });
   }, []);
 
+  const releaseAlarmRingLease = useCallback((alarmId: string, occKey: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.removeItem(`tasker:alarm-lease:${alarmId}:${occKey}`);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const triggerRealAlarm = useCallback(async (alarm: AlarmRecord) => {
     const occKey = alarm.snoozedUntil || alarm.nextTriggerAt || new Date().toISOString();
     if (alarm.lastDismissedOccurrenceKey === occKey) return;
@@ -494,6 +514,36 @@ export function SeasonaProvider({
       ringingRef.current.occurrenceKey === occKey
     ) {
       return;
+    }
+
+    if (typeof window !== "undefined") {
+      if (!tabIdRef.current) {
+        tabIdRef.current =
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random()}`;
+      }
+      const leaseKey = `tasker:alarm-lease:${alarm.id}:${occKey}`;
+      try {
+        const existingRaw = window.localStorage.getItem(leaseKey);
+        if (existingRaw) {
+          const parsed = JSON.parse(existingRaw) as { tabId?: string; expiresAt?: number };
+          if (
+            parsed.tabId &&
+            parsed.tabId !== tabIdRef.current &&
+            typeof parsed.expiresAt === "number" &&
+            parsed.expiresAt > Date.now()
+          ) {
+            return;
+          }
+        }
+        window.localStorage.setItem(
+          leaseKey,
+          JSON.stringify({ tabId: tabIdRef.current, expiresAt: Date.now() + 20_000 }),
+        );
+      } catch {
+        // continue gracefully when localStorage is blocked
+      }
     }
 
     setRingingAlarm({ alarm, previewOnly: false, occurrenceKey: occKey });
@@ -626,11 +676,36 @@ export function SeasonaProvider({
       }
     }, 60_000);
     const handleEvent = () => {
+      broadcastSyncEvent({ type: "ALARMS_UPDATED" });
       void syncAlarmsScheduler();
     };
     const handleVis = () => {
-      if (!document.hidden) void syncAlarmsScheduler();
+      if (!document.hidden) void syncAlarmsScheduler({ ifStaleMs: 5_000 });
     };
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("tasker-sync");
+        syncChannelRef.current = bc;
+        bc.onmessage = (event: MessageEvent<{ type?: string; alarmId?: string; occurrenceKey?: string; preferences?: UserPreferencesRecord }>) => {
+          const msg = event.data;
+          if (!msg?.type) return;
+          if (msg.type === "ALARM_HANDLED") {
+            const current = ringingRef.current;
+            if (current && !current.previewOnly && current.alarm.id === msg.alarmId) {
+              setRingingAlarm(null);
+            }
+            void syncAlarmsScheduler({ force: true });
+          } else if (msg.type === "ALARMS_UPDATED") {
+            void syncAlarmsScheduler({ force: true });
+          } else if (msg.type === "PREFS_UPDATED" && msg.preferences) {
+            setUser((prev) => (prev ? { ...prev, preferences: msg.preferences! } : prev));
+          }
+        };
+      } catch {
+        bc = null;
+      }
+    }
     window.addEventListener("tasker:alarms-updated", handleEvent);
     document.addEventListener("visibilitychange", handleVis);
     return () => {
@@ -639,8 +714,12 @@ export function SeasonaProvider({
       if (alarmTimerRef.current) clearTimeout(alarmTimerRef.current);
       window.removeEventListener("tasker:alarms-updated", handleEvent);
       document.removeEventListener("visibilitychange", handleVis);
+      if (bc) {
+        bc.close();
+        if (syncChannelRef.current === bc) syncChannelRef.current = null;
+      }
     };
-  }, [userId, syncAlarmsScheduler]);
+  }, [userId, syncAlarmsScheduler, broadcastSyncEvent]);
 
   useEffect(() => {
     const syncInitialOnline = setTimeout(() => {
@@ -758,6 +837,7 @@ export function SeasonaProvider({
           alarm={ringingAlarm.alarm}
           reducedMotion={Boolean(user?.preferences.reducedMotion)}
           onSnooze={async (minutes) => {
+            releaseAlarmRingLease(ringingAlarm.alarm.id, ringingAlarm.occurrenceKey);
             if (!ringingAlarm.previewOnly) {
               const res = await fetch(
                 `/api/alarms/${encodeURIComponent(ringingAlarm.alarm.id)}/action`,
@@ -771,12 +851,18 @@ export function SeasonaProvider({
                 },
               );
               if (res.ok) {
+                broadcastSyncEvent({
+                  type: "ALARM_HANDLED",
+                  alarmId: ringingAlarm.alarm.id,
+                  occurrenceKey: ringingAlarm.occurrenceKey,
+                });
                 window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
               }
             }
             showToast(t("alarms.snoozedToast", { minutes }));
           }}
           onDismiss={async () => {
+            releaseAlarmRingLease(ringingAlarm.alarm.id, ringingAlarm.occurrenceKey);
             if (!ringingAlarm.previewOnly) {
               const res = await fetch(
                 `/api/alarms/${encodeURIComponent(ringingAlarm.alarm.id)}/action`,
@@ -790,14 +876,20 @@ export function SeasonaProvider({
                 },
               );
               if (res.ok) {
+                broadcastSyncEvent({
+                  type: "ALARM_HANDLED",
+                  alarmId: ringingAlarm.alarm.id,
+                  occurrenceKey: ringingAlarm.occurrenceKey,
+                });
                 window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
               }
             }
             showToast(t("alarms.dismissedToast"));
           }}
           onCloseComplete={() => {
+            releaseAlarmRingLease(ringingAlarm.alarm.id, ringingAlarm.occurrenceKey);
             setRingingAlarm(null);
-            void syncAlarmsScheduler();
+            void syncAlarmsScheduler({ force: true });
           }}
         />
       )}

@@ -53,18 +53,23 @@ export default function InsightsPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/insights", { cache: "no-store" })
-      .then(async (res) => {
-        if (res.status === 401) {
-          router.push("/login");
-          return;
-        }
-        if (res.ok) {
-          const d = (await res.json()) as { insights: InsightsData };
-          setInsights(d.insights);
-        }
-      })
-      .catch(() => undefined);
+    const loadInsights = () => {
+      fetch("/api/insights", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.status === 401) {
+            router.push("/login");
+            return;
+          }
+          if (res.ok) {
+            const d = (await res.json()) as { insights: InsightsData };
+            setInsights(d.insights);
+          }
+        })
+        .catch(() => undefined);
+    };
+    loadInsights();
+    window.addEventListener("tasker:reconnected", loadInsights);
+    return () => window.removeEventListener("tasker:reconnected", loadInsights);
   }, [router]);
 
   const maxDayCount = Math.max(

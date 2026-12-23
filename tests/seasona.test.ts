@@ -2567,7 +2567,14 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
 
     const exported = await exportUserData(user.id);
     expect(exported.user?.id).toBe(user.id);
+    expect(exported.schemaVersion).toBe(2);
+    expect(typeof exported.exportedAt).toBe("string");
     expect(exported.tasks.length).toBeGreaterThanOrEqual(3);
+    expect(exported.habits.length).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(exported.alarms)).toBe(true);
+    expect(exported.streak.userId).toBe(user.id);
+    expect(exported.gems.userId).toBe(user.id);
+    expect(JSON.stringify(exported)).not.toContain("passwordHash");
   });
 
   it("formats and wires the developer credit once across shared root layouts with dynamic year", async () => {

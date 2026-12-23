@@ -30,6 +30,8 @@ import {
   ensureUserGemsRow,
   evaluateTaskCompletionVerification,
   getGemsForDifficulty,
+  getUserGems,
+  listHabitsWithStats,
 } from "./gamification-repo";
 import { dbAll, dbBool, dbGet, dbRun, isPostgresMode, withDbTransaction } from "./client";
 import { generateOccurrenceDates, type RecurrenceSpec } from "../recurrence";
@@ -2729,14 +2731,33 @@ export async function removePushSubscription(
 }
 
 export async function exportUserData(userId: string) {
-  const [user, tasks, routines, notes, notifications] = await Promise.all([
-    getAuthenticatedUserById(userId),
-    listTasks(userId),
-    listRoutines(userId),
-    listNotes(userId),
-    listNotifications(userId, 200),
-  ]);
-  return { user, tasks, routines, notes, notifications };
+  const { listUserAlarms } = await import("./alarms-repo");
+  const user = await getAuthenticatedUserById(userId);
+  const tz = user?.profile.timezone || "UTC";
+  const [tasks, routines, notes, notifications, alarms, habits, streak, gems] =
+    await Promise.all([
+      listTasks(userId),
+      listRoutines(userId),
+      listNotes(userId),
+      listNotifications(userId, 200),
+      listUserAlarms(userId),
+      listHabitsWithStats(userId, tz),
+      evaluateUserStreak(userId, tz),
+      getUserGems(userId),
+    ]);
+  return {
+    exportedAt: new Date().toISOString(),
+    schemaVersion: 2,
+    user,
+    tasks,
+    routines,
+    notes,
+    notifications,
+    alarms,
+    habits,
+    streak,
+    gems,
+  };
 }
 
 export async function deleteUserAccount(userId: string): Promise<boolean> {
