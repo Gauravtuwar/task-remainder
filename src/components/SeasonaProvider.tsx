@@ -38,6 +38,17 @@ import {
 } from "@/lib/i18n";
 import { matchesRoutePrefix, PRIVATE_APP_ROUTES } from "@/lib/seo";
 import { playNotificationSound, unlockAudioContext } from "@/lib/sound";
+import {
+  clearAndroidUserData,
+  sanitizeNativeDeepLinkPath,
+  syncAlarmsToAndroid,
+  syncNotificationSettingsToAndroid,
+} from "@/lib/android-bridge";
+import {
+  buildPrivacyAwarePushText,
+  normalizeNotificationSettings,
+  shouldDeliverNotificationCategory,
+} from "@/lib/notifications-config";
 import { BackgroundVideo } from "./BackgroundVideo";
 import { SeasonalBackdrop } from "./SeasonalBackdrop";
 
@@ -367,32 +378,48 @@ export function SeasonaProvider({
           (notifInitRef.current && data.unreadCount > lastUnreadRef.current);
 
         if (hasNewArrival) {
-          setBellRinging(true);
-          if (bellRingTimerRef.current) clearTimeout(bellRingTimerRef.current);
-          bellRingTimerRef.current = setTimeout(() => setBellRinging(false), 2800);
-          if (activeUser.preferences.soundEnabled) {
-            playNotificationSound(
-              activeUser.preferences.soundChoice,
-              activeUser.preferences.soundVolume,
-            );
-          }
-          if (data.notifications?.[0]) {
-            showToast(`🔔 ${data.notifications[0].title}`);
-          }
-          if (
-            activeUser.preferences.desktopNotifications &&
-            typeof Notification !== "undefined" &&
-            Notification.permission === "granted" &&
-            data.notifications?.[0]
-          ) {
-            try {
-              new Notification(data.notifications[0].title, {
-                body: data.notifications[0].body,
-                icon: "/icons/icon-192.png",
-                tag: data.notifications[0].id,
-              });
-            } catch {
-              // fallback handled by Service Worker when available
+          const notifSettings = normalizeNotificationSettings(
+            activeUser.preferences.notificationSettings,
+          );
+          const allowTasksAlert = shouldDeliverNotificationCategory(
+            notifSettings,
+            "tasks",
+            activeUser.profile.timezone || "UTC",
+          );
+          if (allowTasksAlert) {
+            setBellRinging(true);
+            if (bellRingTimerRef.current) clearTimeout(bellRingTimerRef.current);
+            bellRingTimerRef.current = setTimeout(() => setBellRinging(false), 2800);
+            if (activeUser.preferences.soundEnabled) {
+              playNotificationSound(
+                activeUser.preferences.soundChoice,
+                activeUser.preferences.soundVolume,
+              );
+            }
+            if (data.notifications?.[0]) {
+              showToast(`🔔 ${data.notifications[0].title}`);
+            }
+            if (
+              activeUser.preferences.desktopNotifications &&
+              typeof Notification !== "undefined" &&
+              Notification.permission === "granted" &&
+              data.notifications?.[0]
+            ) {
+              const msg = buildPrivacyAwarePushText(
+                "tasks",
+                data.notifications[0].title,
+                data.notifications[0].body,
+                notifSettings,
+              );
+              try {
+                new Notification(msg.title, {
+                  body: msg.body,
+                  icon: "/icons/icon-192.png",
+                  tag: data.notifications[0].id,
+                });
+              } catch {
+                // fallback handled by Service Worker when available
+              }
             }
           }
         }
@@ -448,6 +475,14 @@ export function SeasonaProvider({
         const data = (await res.json()) as { preferences: UserPreferencesRecord };
         setUser((prev) => (prev ? { ...prev, preferences: data.preferences } : prev));
         broadcastSyncEvent({ type: "PREFS_UPDATED", preferences: data.preferences });
+        if (typeof window !== "undefined") {
+          syncNotificationSettingsToAndroid({
+            settings: data.preferences.notificationSettings,
+            timezone: user.profile.timezone || "UTC",
+            apiBaseUrl: window.location.origin,
+            userId: user.id,
+          });
+        }
       }
     },
     [user, broadcastSyncEvent],
@@ -614,6 +649,16 @@ export function SeasonaProvider({
           setAlarmsLoaded(true);
           lastAlarmsSyncAtRef.current = Date.now();
 
+          if (typeof window !== "undefined" && userRef.current) {
+            syncAlarmsToAndroid(data.alarms || []);
+            syncNotificationSettingsToAndroid({
+              settings: userRef.current.preferences.notificationSettings,
+              timezone: userRef.current.profile.timezone || "UTC",
+              apiBaseUrl: window.location.origin,
+              userId: userRef.current.id,
+            });
+          }
+
           // Cross-device sync: if currently ringing alarm was snoozed/dismissed on another device, stop it cleanly
           const activeRinging = ringingRef.current;
           if (activeRinging && !activeRinging.previewOnly && data.alarms) {
@@ -665,7 +710,20 @@ export function SeasonaProvider({
     if (!userId) {
       alarmsLoadedRef.current = false;
       lastAlarmsSyncAtRef.current = 0;
+      clearAndroidUserData();
       return;
+    }
+    if (typeof window !== "undefined") {
+      window.__taskerHandleNativeDeepLink = (rawPath: string) => {
+        const safePath = sanitizeNativeDeepLinkPath(rawPath);
+        if (safePath) {
+          router.push(safePath);
+        }
+      };
+      window.__taskerHandleNativeAlarmSynced = () => {
+        void syncAlarmsScheduler({ force: true });
+        window.dispatchEvent(new CustomEvent("tasker:alarms-updated"));
+      };
     }
     const initT = setTimeout(() => {
       void syncAlarmsScheduler({ ifStaleMs: 15_000 });
@@ -719,7 +777,7 @@ export function SeasonaProvider({
         if (syncChannelRef.current === bc) syncChannelRef.current = null;
       }
     };
-  }, [userId, syncAlarmsScheduler, broadcastSyncEvent]);
+  }, [userId, router, syncAlarmsScheduler, broadcastSyncEvent]);
 
   useEffect(() => {
     const syncInitialOnline = setTimeout(() => {

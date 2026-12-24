@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TASKER</string>
+    <string name="title_activity_main">TASKER</string>
+    <string name="package_name">app.tasker.remainder</string>
+    <string name="custom_url_scheme">app.tasker.remainder</string>
+</resources>

@@ -30,6 +30,7 @@ import { VoiceAssistantPanel } from "./VoiceAssistantPanel";
 import { SeasonBadge, SeasonIcon } from "./SeasonBadge";
 import { SeasonaBrand } from "./SeasonaBrand";
 import { useSeasona } from "./SeasonaProvider";
+import { clearAndroidUserData } from "@/lib/android-bridge";
 
 const NAV_ITEMS = [
   { href: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard, easy: true },
@@ -105,6 +106,7 @@ export function AppShell({
         // ignore when service worker is unavailable
       }
     }
+    clearAndroidUserData();
     setUser(null);
     router.push("/login");
     router.refresh();

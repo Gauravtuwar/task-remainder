@@ -189,6 +189,12 @@ async function initPgSchema(pool: Pool): Promise<void> {
             AND attname = 'last_activity_at'
             AND NOT attisdropped
         )
+        AND EXISTS (
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('user_preferences')
+            AND attname = 'notification_settings_json'
+            AND NOT attisdropped
+        )
       ) AS ready
     `);
     if (preflight.rows[0]?.ready) {
@@ -369,6 +375,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
       weekly_report_enabled BOOLEAN NOT NULL DEFAULT true,
       weekly_report_day INTEGER NOT NULL DEFAULT 0,
       language TEXT NOT NULL DEFAULT 'en',
+      notification_settings_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -656,6 +663,7 @@ async function initPgSchema(pool: Pool): Promise<void> {
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS weekly_report_enabled BOOLEAN NOT NULL DEFAULT true;
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS weekly_report_day INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en';
+    ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS notification_settings_json TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_activity_at TEXT;
 
     CREATE INDEX IF NOT EXISTS idx_tasks_user_date ON tasks(user_id, scheduled_date);

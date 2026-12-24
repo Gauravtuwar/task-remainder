@@ -2595,4 +2595,73 @@ describe("Auth, Privacy Isolation, Task History, Recurrence & Reminders", () => 
     );
     expect(globalErrorSource.match(/Developed by Gaurav Tuwar ©/g)?.length).toBe(1);
   });
+
+  it("enforces notification categories, quiet hours, lock-screen redaction, and safe Android deep links", async () => {
+    const {
+      DEFAULT_NOTIFICATION_SETTINGS,
+      normalizeNotificationSettings,
+      isWithinQuietHours,
+      shouldDeliverNotificationCategory,
+      buildPrivacyAwarePushText,
+    } = await import("../src/lib/notifications-config");
+    const { sanitizeNativeDeepLinkPath } = await import("../src/lib/android-bridge");
+
+    const normalized = normalizeNotificationSettings({
+      categories: { habits: false, planner: false },
+      quietHoursEnabled: true,
+      quietHoursStart: "22:00",
+      quietHoursEnd: "07:00",
+      hideSensitiveOnLockScreen: true,
+    });
+    expect(normalized.categories.tasks).toBe(true);
+    expect(normalized.categories.habits).toBe(false);
+    expect(normalized.categories.planner).toBe(false);
+    expect(normalizeNotificationSettings("invalid-json")).toEqual(DEFAULT_NOTIFICATION_SETTINGS);
+
+    // Overnight quiet hours: 23:30 IST & 06:15 IST are inside; 14:00 IST is outside
+    const ist2330 = new Date("2026-12-23T18:00:00Z"); // 23:30+05:30
+    const ist0615 = new Date("2026-12-24T00:45:00Z"); // 06:15+05:30
+    const ist1400 = new Date("2026-12-24T08:30:00Z"); // 14:00+05:30
+    expect(isWithinQuietHours(normalized, "Asia/Kolkata", ist2330)).toBe(true);
+    expect(isWithinQuietHours(normalized, "Asia/Kolkata", ist0615)).toBe(true);
+    expect(isWithinQuietHours(normalized, "Asia/Kolkata", ist1400)).toBe(false);
+
+    // Tasks blocked during quiet hours, alarms always allowed
+    expect(shouldDeliverNotificationCategory(normalized, "tasks", "Asia/Kolkata", ist2330)).toBe(false);
+    expect(shouldDeliverNotificationCategory(normalized, "tasks", "Asia/Kolkata", ist1400)).toBe(true);
+    expect(shouldDeliverNotificationCategory(normalized, "habits", "Asia/Kolkata", ist1400)).toBe(false);
+    expect(shouldDeliverNotificationCategory(normalized, "alarms", "Asia/Kolkata", ist2330)).toBe(true);
+
+    // Same-day quiet hours window
+    const daytimeQuiet = normalizeNotificationSettings({
+      quietHoursEnabled: true,
+      quietHoursStart: "13:00",
+      quietHoursEnd: "15:00",
+    });
+    expect(isWithinQuietHours(daytimeQuiet, "Asia/Kolkata", ist1400)).toBe(true);
+    expect(isWithinQuietHours(daytimeQuiet, "Asia/Kolkata", ist2330)).toBe(false);
+
+    // Lock-screen sensitive detail redaction
+    const redacted = buildPrivacyAwarePushText(
+      "tasks",
+      "Secret Salary Negotiation",
+      "Meet CFO at 4pm",
+      normalized,
+    );
+    expect(redacted.title).toBe("TASKER Reminder");
+    expect(redacted.body).not.toContain("Salary");
+
+    const open = buildPrivacyAwarePushText(
+      "tasks",
+      "Morning Stretch",
+      "Do 10 minutes",
+      { ...normalized, hideSensitiveOnLockScreen: false },
+    );
+    expect(open.title).toBe("Morning Stretch");
+
+    // Safe deep link sanitizer
+    expect(sanitizeNativeDeepLinkPath("/alarms?ring=a1")).toBe("/alarms?ring=a1");
+    expect(sanitizeNativeDeepLinkPath("https://evil.example/steal")).toBeNull();
+    expect(sanitizeNativeDeepLinkPath("//evil.example")).toBeNull();
+  });
 });

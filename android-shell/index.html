@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>TASKER</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #f6f8fe;
+        color: #141c30;
+      }
+      main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+      }
+      .card {
+        max-width: 360px;
+        width: 100%;
+        background: #ffffff;
+        border: 1px solid #dbe2f4;
+        border-radius: 24px;
+        padding: 28px 24px;
+        box-shadow: 0 12px 32px rgba(31, 48, 97, 0.08);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 800;
+      }
+      p {
+        margin: 0 0 18px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #434f6b;
+      }
+      button {
+        border: none;
+        border-radius: 14px;
+        padding: 12px 20px;
+        font-size: 14px;
+        font-weight: 700;
+        background: #3559b8;
+        color: #ffffff;
+        cursor: pointer;
+      }
+      .credit {
+        border-top: 1px solid #dbe2f4;
+        background: rgba(255, 255, 255, 0.86);
+        padding: 12px 16px;
+        text-align: center;
+        font-size: 11px;
+        color: #52607d;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <h1>TASKER</h1>
+        <p id="status">Connecting to your workspace... Scheduled native Android alarms continue working offline.</p>
+        <button type="button" onclick="window.location.href='https://task-remainder-puce.vercel.app'">
+          Retry Connection
+        </button>
+      </div>
+    </main>
+    <div class="credit">
+      Developed by Gaurav Tuwar © <span id="yr">2026</span>
+    </div>
+    <script>
+      document.getElementById("yr").textContent = String(new Date().getFullYear());
+    </script>
+  </body>
+</html>

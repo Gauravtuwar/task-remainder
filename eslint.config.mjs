@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     "supabase/.temp/**",
     "data/**",
     "coverage/**",
+    "android/**",
+    "android-shell/**",
   ]),
 ]);
 

@@ -160,7 +160,16 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "/notifications";
+  const rawUrl = String(event.notification.data?.url || "/notifications");
+  let targetUrl = "/notifications";
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin && parsed.pathname.startsWith("/")) {
+      targetUrl = `${parsed.pathname}${parsed.search}`;
+    }
+  } catch {
+    targetUrl = "/notifications";
+  }
   const taskId = event.notification.data?.taskId;
   const alarmId = event.notification.data?.alarmId;
 

@@ -208,6 +208,24 @@ export const preferencesUpdateSchema = z.object({
   weeklyReportEnabled: z.boolean().optional(),
   weeklyReportDay: z.number().int().min(0).max(6).optional(),
   language: z.enum(["en", "hi", "mr"]).optional(),
+  notificationSettings: z
+    .object({
+      categories: z
+        .object({
+          tasks: z.boolean().optional(),
+          habits: z.boolean().optional(),
+          streaks: z.boolean().optional(),
+          planner: z.boolean().optional(),
+          calendar: z.boolean().optional(),
+          alarms: z.boolean().optional(),
+        })
+        .optional(),
+      quietHoursEnabled: z.boolean().optional(),
+      quietHoursStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+      quietHoursEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+      hideSensitiveOnLockScreen: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export const profileUpdateSchema = z.object({

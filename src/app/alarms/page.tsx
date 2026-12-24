@@ -35,6 +35,14 @@ import {
   WEEKDAY_LABELS,
 } from "@/lib/alarms";
 import { getTodayDateString, resolveDeviceTimeZone } from "@/lib/dates";
+import {
+  getAndroidCapabilities,
+  openAndroidExactAlarmSettings,
+  requestAndroidBatteryExemption,
+  requestAndroidNotificationPermission,
+  scheduleTestNativeAndroidAlarm,
+  type AndroidBridgeCapabilities,
+} from "@/lib/android-bridge";
 import { isVibrationSupported } from "@/lib/haptics";
 import { translateDayName } from "@/lib/i18n";
 import { readResponseJson } from "@/lib/http";
@@ -78,6 +86,19 @@ function AlarmsPageInner() {
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(() => !alarmsLoaded);
   const [nowTick, setNowTick] = useState(() => new Date());
+  const [androidCaps, setAndroidCaps] = useState<AndroidBridgeCapabilities>(() =>
+    getAndroidCapabilities(),
+  );
+
+  useEffect(() => {
+    const syncCaps = () => setAndroidCaps(getAndroidCapabilities());
+    const timer = setTimeout(syncCaps, 0);
+    window.addEventListener("focus", syncCaps);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", syncCaps);
+    };
+  }, []);
 
   // Form modal/card state
   const [formOpen, setFormOpen] = useState(false);
@@ -946,6 +967,57 @@ function AlarmsPageInner() {
               {t("alarms.platformRule3Body")}
             </li>
           </ul>
+          {androidCaps.available && (
+            <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
+              <p className="font-bold" style={{ color: "var(--text-primary)" }}>
+                {t("settings.androidSectionTitle")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {!androidCaps.canScheduleExactAlarms && (
+                  <button
+                    type="button"
+                    onClick={() => openAndroidExactAlarmSettings()}
+                    className="min-h-[36px] rounded-xl px-3 text-xs font-semibold"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                  >
+                    {t("settings.androidGrantExact")}
+                  </button>
+                )}
+                {!androidCaps.hasNotificationPermission && (
+                  <button
+                    type="button"
+                    onClick={() => requestAndroidNotificationPermission()}
+                    className="min-h-[36px] rounded-xl px-3 text-xs font-semibold"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                  >
+                    {t("settings.androidGrantNotif")}
+                  </button>
+                )}
+                {!androidCaps.isIgnoringBatteryOptimizations && (
+                  <button
+                    type="button"
+                    onClick={() => requestAndroidBatteryExemption()}
+                    className="min-h-[36px] rounded-xl border px-3 text-xs font-semibold"
+                    style={{ borderColor: "var(--border-strong)" }}
+                  >
+                    {t("settings.androidExemptBattery")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (scheduleTestNativeAndroidAlarm()) {
+                      showToast(t("settings.androidTestAlarmToast"));
+                    }
+                  }}
+                  className="min-h-[36px] rounded-xl border px-3 text-xs font-semibold"
+                  style={{ borderColor: "var(--border-strong)" }}
+                >
+                  {t("settings.androidTestAlarmBtn")}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </div>
     </AppShell>

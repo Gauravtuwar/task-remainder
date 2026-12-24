@@ -20,6 +20,7 @@ import {
 import type {
   AppLanguage,
   FontScale,
+  NotificationCategoryKey,
   SeasonCalendar,
   SeasonId,
   SoundChoice,
@@ -29,6 +30,16 @@ import { AppShell } from "@/components/AppShell";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { SeasonIcon } from "@/components/SeasonBadge";
 import { useSeasona } from "@/components/SeasonaProvider";
+import {
+  clearAndroidUserData,
+  getAndroidCapabilities,
+  openAndroidExactAlarmSettings,
+  requestAndroidBatteryExemption,
+  requestAndroidNotificationPermission,
+  scheduleTestNativeAndroidAlarm,
+  type AndroidBridgeCapabilities,
+} from "@/lib/android-bridge";
+import { normalizeNotificationSettings } from "@/lib/notifications-config";
 import {
   formatLocalizedDate,
   LANGUAGE_OPTIONS,
@@ -104,6 +115,19 @@ export default function SettingsPage() {
   >([]);
   const [devicesLoading, setDevicesLoading] = useState(true);
   const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
+  const [androidCaps, setAndroidCaps] = useState<AndroidBridgeCapabilities>(() =>
+    getAndroidCapabilities(),
+  );
+
+  useEffect(() => {
+    const syncAndroidCaps = () => setAndroidCaps(getAndroidCapabilities());
+    const t = setTimeout(syncAndroidCaps, 0);
+    window.addEventListener("focus", syncAndroidCaps);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("focus", syncAndroidCaps);
+    };
+  }, []);
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -256,6 +280,7 @@ export default function SettingsPage() {
   const handleDeleteAccount = async () => {
     const res = await fetch("/api/account", { method: "DELETE" });
     if (res.ok) {
+      clearAndroidUserData();
       setUser(null);
       router.push("/");
       router.refresh();
@@ -264,6 +289,7 @@ export default function SettingsPage() {
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    clearAndroidUserData();
     setUser(null);
     router.push("/login");
     router.refresh();
@@ -284,6 +310,7 @@ export default function SettingsPage() {
         return;
       }
       if (data?.signedOutCurrentDevice) {
+        clearAndroidUserData();
         setUser(null);
         router.push("/login");
         router.refresh();
@@ -633,6 +660,215 @@ export default function SettingsPage() {
           <div className="mt-4">
             <InstallAppButton />
           </div>
+
+          {/* Notification Categories, Quiet Hours & Lock-Screen Privacy */}
+          {(() => {
+            const notifCfg = normalizeNotificationSettings(prefs.notificationSettings);
+            const categoryList: Array<{ key: NotificationCategoryKey; labelKey: string }> = [
+              { key: "tasks", labelKey: "settings.catTasks" },
+              { key: "habits", labelKey: "settings.catHabits" },
+              { key: "streaks", labelKey: "settings.catStreaks" },
+              { key: "planner", labelKey: "settings.catPlanner" },
+              { key: "calendar", labelKey: "settings.catCalendar" },
+              { key: "alarms", labelKey: "settings.catAlarms" },
+            ];
+            return (
+              <div className="mt-4 space-y-4 rounded-xl border p-4" style={{ borderColor: "var(--border-subtle)" }}>
+                <div>
+                  <p className="text-sm font-bold">{t("settings.categoriesTitle")}</p>
+                  <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {categoryList.map((cat) => (
+                      <label
+                        key={cat.key}
+                        className="flex min-h-[42px] cursor-pointer items-center justify-between rounded-xl border px-3 py-2"
+                        style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}
+                      >
+                        <span className="text-xs font-semibold">{t(cat.labelKey)}</span>
+                        <input
+                          type="checkbox"
+                          checked={notifCfg.categories[cat.key]}
+                          onChange={(e) =>
+                            updatePreferencesState({
+                              notificationSettings: {
+                                ...notifCfg,
+                                categories: {
+                                  ...notifCfg.categories,
+                                  [cat.key]: e.target.checked,
+                                },
+                              },
+                            })
+                          }
+                          className="h-4 w-4"
+                          style={{ accentColor: "var(--accent)" }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold">{t("settings.quietHoursTitle")}</p>
+                      <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                        {t("settings.quietHoursDesc")}
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      aria-label={t("settings.quietHoursTitle")}
+                      checked={notifCfg.quietHoursEnabled}
+                      onChange={(e) =>
+                        updatePreferencesState({
+                          notificationSettings: {
+                            ...notifCfg,
+                            quietHoursEnabled: e.target.checked,
+                          },
+                        })
+                      }
+                      className="h-5 w-5"
+                      style={{ accentColor: "var(--accent)" }}
+                    />
+                  </div>
+                  {notifCfg.quietHoursEnabled && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span>{t("settings.quietStart")}</span>
+                        <input
+                          type="time"
+                          value={notifCfg.quietHoursStart}
+                          onChange={(e) =>
+                            updatePreferencesState({
+                              notificationSettings: {
+                                ...notifCfg,
+                                quietHoursStart: e.target.value,
+                              },
+                            })
+                          }
+                          className="min-h-[38px] rounded-lg border px-2 text-xs"
+                          style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                        />
+                      </label>
+                      <label className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span>{t("settings.quietEnd")}</span>
+                        <input
+                          type="time"
+                          value={notifCfg.quietHoursEnd}
+                          onChange={(e) =>
+                            updatePreferencesState({
+                              notificationSettings: {
+                                ...notifCfg,
+                                quietHoursEnd: e.target.value,
+                              },
+                            })
+                          }
+                          className="min-h-[38px] rounded-lg border px-2 text-xs"
+                          style={{ borderColor: "var(--border-strong)", backgroundColor: "var(--bg-surface)" }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                <label
+                  className="flex min-h-[42px] cursor-pointer items-center justify-between border-t pt-3"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <span className="text-xs font-semibold">{t("settings.lockScreenPrivacy")}</span>
+                  <input
+                    type="checkbox"
+                    checked={notifCfg.hideSensitiveOnLockScreen}
+                    onChange={(e) =>
+                      updatePreferencesState({
+                        notificationSettings: {
+                          ...notifCfg,
+                          hideSensitiveOnLockScreen: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-5 w-5"
+                    style={{ accentColor: "var(--accent)" }}
+                  />
+                </label>
+
+                {androidCaps.available && (
+                  <div className="space-y-2.5 border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
+                    <p className="text-sm font-bold">{t("settings.androidSectionTitle")}</p>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      <span
+                        className="rounded-lg border px-2.5 py-1 font-semibold"
+                        style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}
+                      >
+                        {androidCaps.canScheduleExactAlarms
+                          ? t("settings.androidExactReady")
+                          : t("settings.androidExactMissing")}
+                      </span>
+                      <span
+                        className="rounded-lg border px-2.5 py-1 font-semibold"
+                        style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}
+                      >
+                        {androidCaps.hasNotificationPermission
+                          ? t("settings.androidNotifReady")
+                          : t("settings.androidNotifMissing")}
+                      </span>
+                      <span
+                        className="rounded-lg border px-2.5 py-1 font-semibold"
+                        style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-surface-soft)" }}
+                      >
+                        {androidCaps.isIgnoringBatteryOptimizations
+                          ? t("settings.androidBatteryOk")
+                          : t("settings.androidBatteryRestricted")}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {!androidCaps.canScheduleExactAlarms && (
+                        <button
+                          type="button"
+                          onClick={() => openAndroidExactAlarmSettings()}
+                          className="min-h-[38px] rounded-xl px-3 text-xs font-semibold"
+                          style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                        >
+                          {t("settings.androidGrantExact")}
+                        </button>
+                      )}
+                      {!androidCaps.hasNotificationPermission && (
+                        <button
+                          type="button"
+                          onClick={() => requestAndroidNotificationPermission()}
+                          className="min-h-[38px] rounded-xl px-3 text-xs font-semibold"
+                          style={{ backgroundColor: "var(--accent)", color: "var(--accent-contrast)" }}
+                        >
+                          {t("settings.androidGrantNotif")}
+                        </button>
+                      )}
+                      {!androidCaps.isIgnoringBatteryOptimizations && (
+                        <button
+                          type="button"
+                          onClick={() => requestAndroidBatteryExemption()}
+                          className="min-h-[38px] rounded-xl border px-3 text-xs font-semibold"
+                          style={{ borderColor: "var(--border-strong)" }}
+                        >
+                          {t("settings.androidExemptBattery")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (scheduleTestNativeAndroidAlarm()) {
+                            showToast(t("settings.androidTestAlarmToast"));
+                          }
+                        }}
+                        className="min-h-[38px] rounded-xl border px-3 text-xs font-semibold"
+                        style={{ borderColor: "var(--border-strong)" }}
+                      >
+                        {t("settings.androidTestAlarmBtn")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <label className="flex cursor-pointer items-center justify-between rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)" }}>

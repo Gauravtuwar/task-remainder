@@ -3,6 +3,21 @@ export type ThemeMode = "auto" | "manual";
 export type SeasonCalendar = "auto" | "indian" | "northern" | "southern";
 export type FontScale = "small" | "medium" | "large" | "xlarge";
 export type AppLanguage = "en" | "hi" | "mr";
+export type NotificationCategoryKey =
+  | "tasks"
+  | "habits"
+  | "streaks"
+  | "planner"
+  | "calendar"
+  | "alarms";
+
+export interface NotificationSettingsConfig {
+  categories: Record<NotificationCategoryKey, boolean>;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  hideSensitiveOnLockScreen: boolean;
+}
 export type SoundChoice =
   | "bell-song"
   | "soft-bell"
@@ -261,6 +276,7 @@ export interface UserPreferencesRecord {
   weeklyReportEnabled?: boolean;
   weeklyReportDay?: number;
   language?: AppLanguage;
+  notificationSettings?: NotificationSettingsConfig;
   createdAt: string;
   updatedAt: string;
 }

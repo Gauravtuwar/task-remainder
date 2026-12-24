@@ -542,5 +542,6 @@ function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "user_preferences", "weekly_report_enabled", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "user_preferences", "weekly_report_day", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "user_preferences", "language", "TEXT NOT NULL DEFAULT 'en'");
+  ensureColumn(db, "user_preferences", "notification_settings_json", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "sessions", "last_activity_at", "TEXT");
 }

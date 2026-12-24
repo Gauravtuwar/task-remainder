@@ -6,7 +6,9 @@ import type {
   DailyNoteRecord,
   DailyRoutineRecord,
   DigitalActivityType,
+  NotificationCategoryKey,
   NotificationRecord,
+  NotificationSettingsConfig,
   ProductivityRecord,
   ProfileRecord,
   PushSubscriptionRecord,
@@ -35,6 +37,7 @@ import {
 } from "./gamification-repo";
 import { dbAll, dbBool, dbGet, dbRun, isPostgresMode, withDbTransaction } from "./client";
 import { generateOccurrenceDates, type RecurrenceSpec } from "../recurrence";
+import { normalizeNotificationSettings } from "../notifications-config";
 import {
   addDaysToDateString,
   getTodayDateString,
@@ -126,6 +129,7 @@ function mapPreferences(row: Record<string, unknown>): UserPreferencesRecord {
     weeklyReportEnabled: row.weekly_report_enabled !== undefined ? Boolean(row.weekly_report_enabled) : true,
     weeklyReportDay: row.weekly_report_day !== undefined ? Number(row.weekly_report_day) : 0,
     language: normalizeLanguage(row.language),
+    notificationSettings: normalizeNotificationSettings(row.notification_settings_json),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -795,6 +799,7 @@ const JOINED_AUTH_USER_COLUMNS = `
        up.weekly_report_enabled AS up_weekly_report_enabled,
        up.weekly_report_day AS up_weekly_report_day,
        up.language AS up_language,
+       up.notification_settings_json AS up_notification_settings_json,
        up.created_at AS up_created_at,
        up.updated_at AS up_updated_at
 `;
@@ -843,6 +848,7 @@ function mapJoinedAuthenticatedUserRow(row: Record<string, unknown>): Authentica
       weekly_report_enabled: row.up_weekly_report_enabled,
       weekly_report_day: row.up_weekly_report_day,
       language: row.up_language,
+      notification_settings_json: row.up_notification_settings_json,
       created_at: row.up_created_at,
       updated_at: row.up_updated_at,
     }),
@@ -1043,9 +1049,17 @@ export async function updateProfile(
   );
 }
 
+export type PreferencesPatchInput = Partial<
+  Omit<UserPreferencesRecord, "notificationSettings">
+> & {
+  notificationSettings?: Partial<Omit<NotificationSettingsConfig, "categories">> & {
+    categories?: Partial<Record<NotificationCategoryKey, boolean>>;
+  };
+};
+
 export async function updatePreferences(
   userId: string,
-  patch: Partial<UserPreferencesRecord>,
+  patch: PreferencesPatchInput,
 ): Promise<UserPreferencesRecord> {
   const current = mapPreferences(
     (await dbGet<Record<string, unknown>>(
@@ -1053,7 +1067,23 @@ export async function updatePreferences(
       userId,
     ))!,
   );
-  const next: UserPreferencesRecord = { ...current, ...patch };
+  const mergedNotifSettings = normalizeNotificationSettings(
+    patch.notificationSettings
+      ? {
+          ...(current.notificationSettings ?? {}),
+          ...patch.notificationSettings,
+          categories: {
+            ...(current.notificationSettings?.categories ?? {}),
+            ...(patch.notificationSettings.categories ?? {}),
+          },
+        }
+      : current.notificationSettings,
+  );
+  const next: UserPreferencesRecord = {
+    ...current,
+    ...patch,
+    notificationSettings: mergedNotifSettings,
+  };
   await dbRun(
     `UPDATE user_preferences SET
       theme_mode = ?, manual_season = ?, season_calendar = ?, easy_mode = ?, font_scale = ?,
@@ -1061,7 +1091,7 @@ export async function updatePreferences(
       default_reminder_minutes = ?, desktop_notifications = ?, morning_summary_enabled = ?,
       morning_summary_time = ?, evening_summary_enabled = ?, evening_summary_time = ?,
       week_starts_on = ?, show_weather = ?, weather_lat = ?, weather_lon = ?,
-      weekly_report_enabled = ?, weekly_report_day = ?, language = ?, updated_at = ?
+      weekly_report_enabled = ?, weekly_report_day = ?, language = ?, notification_settings_json = ?, updated_at = ?
      WHERE user_id = ?`,
     next.themeMode,
     next.manualSeason,
@@ -1086,6 +1116,7 @@ export async function updatePreferences(
     dbBool(next.weeklyReportEnabled !== false),
     next.weeklyReportDay ?? 0,
     normalizeLanguage(next.language),
+    JSON.stringify(mergedNotifSettings),
     nowIso(),
     userId,
   );
